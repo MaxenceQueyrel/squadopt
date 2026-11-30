@@ -52,7 +52,7 @@ Set in the repo-root `.env` (copy from `.env.example`):
 | `DATA_DIR` | `./backend/data` | Directory for JSON data files |
 | `DEBUG` | `false` | Enable debug mode (`.env.example` sets `true` for local development) |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated allowed origins |
-| `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@localhost:5432/team_manager` | Postgres connection string — auth data only, see [Database (auth schema)](#database-auth-schema) |
+| `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@localhost:5432/team_manager` | Postgres connection string — auth data and the skills/roles/tags catalogs, see [Database (auth schema)](#database-auth-schema) |
 | `JWT_SECRET` | `change-me` | Signing secret for access/refresh tokens. The backend refuses to start with the default unless `DEBUG=true` |
 | `JWT_ACCESS_TTL_MINUTES` | `15` | Access token lifetime |
 | `REFRESH_TTL_DAYS` | `30` | Refresh token lifetime |
@@ -67,14 +67,15 @@ backend/
 │   ├── main.py             FastAPI app + middleware setup
 │   ├── core/
 │   │   └── config.py       Pydantic Settings (reads env vars)
-│   ├── db/                 SQLAlchemy layer — auth data only (Postgres)
+│   ├── db/                 SQLAlchemy layer (Postgres)
 │   │   ├── base.py         Declarative Base
-│   │   ├── session.py      Engine, SessionLocal, get_db() dependency
+│   │   ├── session.py      Engine, SessionLocal, get_db() and Transaction dependencies
 │   │   └── models.py       User, Role, Permission, RefreshToken, ...
 │   ├── models/             Pydantic domain models (Person, Project, Skill, Team)
 │   ├── schemas/
 │   │   └── auth.py         Pydantic request/response models for the auth router
 │   ├── repositories/
+│   │   ├── catalog_repository.py  Skills/roles/tags on Postgres (CatalogRepository)
 │   │   └── file_repository.py  Generic JSON file-backed repository
 │   ├── v1/                 API v1 routers
 │   │   ├── router.py       Aggregates all v1 routes under /api/v1
@@ -87,12 +88,9 @@ backend/
 │   │   ├── teams.py
 │   │   └── optimization.py
 │   └── utils/
-├── data/                   JSON flat-file database
+├── data/                   JSON flat-file database (people, projects, assignments, teams)
 │   ├── people.json
 │   ├── projects.json
-│   ├── roles.json
-│   ├── skills.json
-│   ├── tags.json
 │   └── teams.json
 ├── alembic/                Migrations for the auth schema (Postgres)
 │   └── versions/
@@ -161,7 +159,9 @@ uv run ruff check backend/src
 
 ## Data layer
 
-People/Projects/Teams/Roles/Skills/Assignments are stored as JSON files in `backend/data/`. The `FileRepository[T]` generic class handles CRUD over these files. Replacing it with a real database (PostgreSQL, SQLite) only requires implementing the same interface — the service layer is unaffected.
+People/Projects/Teams/Assignments are stored as JSON files in `backend/data/`. The `FileRepository[T]` generic class handles CRUD over these files.
+
+The skills, roles and tags catalogs are in Postgres (`skills`, `job_roles`, `tags`), behind `CatalogRepository` (`src/api/repositories/catalog_repository.py`), which keeps `FileRepository`'s `list/get/create/update/delete` interface. A handler gets one through `Depends(get_skill_repo)`, `Depends(get_role_repo)` or `Depends(get_tag_repo)`. They are built on the request's `Transaction` session (`src/api/db/session.py`), which commits once after the handler returns and before the response is sent, and rolls back if the handler raises. Repository writes flush, so a duplicate id raises `IntegrityError` inside the handler, which returns 409. Deleting an organization deletes its catalogs through the `organization_id` foreign key.
 
 Auth data (users, roles, permissions, refresh tokens) lives in Postgres instead — see below.
 
@@ -169,7 +169,7 @@ Auth data (users, roles, permissions, refresh tokens) lives in Postgres instead 
 
 ## Database (auth schema)
 
-Postgres is scoped to **auth data only** (`users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `refresh_tokens`) via SQLAlchemy 2.0 + Alembic. Everything else stays on the JSON data layer described above.
+Postgres holds the **auth data** (`users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `refresh_tokens`) and the business-data tables (`api.db.business`) via SQLAlchemy 2.0 + Alembic. Of the business data, only the skills, roles and tags catalogs are served from Postgres so far; the rest stays on the JSON data layer described above.
 
 Start local Postgres first:
 
@@ -237,6 +237,8 @@ uv run python scripts/import_json_data.py --dry-run            # validate and pr
 uv run python scripts/import_json_data.py --entities skills,roles,tags
 uv run python scripts/import_json_data.py                      # every group, in foreign-key order
 ```
+
+**Cutover.** The API reads skills, roles and tags from Postgres only, so on deploying this version run `alembic upgrade head` (the production entrypoint does it) and then `uv run python scripts/import_json_data.py --entities skills,roles,tags`. Until then the catalogs look empty. The JSON files for them are no longer read or written.
 
 Entity groups are `skills`, `roles`, `tags`, `people`, `projects`, `assignments`, `teams`. Import them in that order, across runs too, since references are checked against what is already in the database. The report lists every record it drops (organization gone, invalid record, missing role/skill/person/project/phase), every reference it drops from a kept record (manager, affinity, tag), skills it adds to the catalog because a phase requires them, and assignments imported with `end` before `start`.
 

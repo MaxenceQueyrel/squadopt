@@ -9,6 +9,8 @@ from api.core.projects_csv import (
     encode_projects_csv,
 )
 from api.models.project import Project, ProjectCreate
+from api.models.tag import Tag
+from api.repositories.catalog_repository import CatalogRepository, get_tag_repo
 from api.repositories.file_repository import FileRepository
 from api.v1 import tags as tags_module
 
@@ -29,7 +31,9 @@ class ImportSummary(BaseModel):
 
 @router.post("/import", response_model=ImportSummary)
 def import_projects(
-    file: UploadFile, organization_id: str = Depends(require_org_member)
+    file: UploadFile,
+    organization_id: str = Depends(require_org_member),
+    tags: CatalogRepository[Tag] = Depends(get_tag_repo),
 ):
     content = file.file.read().decode("utf-8")
     try:
@@ -39,16 +43,14 @@ def import_projects(
 
     # Excluded tags missing from the catalog are created, as the people import
     # does, so an export from another organization imports as-is.
-    existing_tag_ids = {tag.id for tag in tags_module.repo.list(organization_id)}
+    existing_tag_ids = {tag.id for tag in tags.list(organization_id)}
     created_tags: list[str] = []
     created: list[str] = []
     skipped: list[str] = []
     for project_id, data in rows:
         for tag_id in data.excluded_tags:
             if tag_id and tag_id not in existing_tag_ids:
-                tags_module.repo.create(
-                    {"id": tag_id, "description": ""}, organization_id
-                )
+                tags.create({"id": tag_id, "description": ""}, organization_id)
                 existing_tag_ids.add(tag_id)
                 created_tags.append(tag_id)
 
@@ -81,9 +83,11 @@ def get_project(project_id: str, organization_id: str = Depends(require_org_memb
 
 @router.post("/", response_model=Project, status_code=201)
 def create_project(
-    data: ProjectCreate, organization_id: str = Depends(require_org_member)
+    data: ProjectCreate,
+    organization_id: str = Depends(require_org_member),
+    tags: CatalogRepository[Tag] = Depends(get_tag_repo),
 ):
-    tags_module.require_known_tags(data.excluded_tags, organization_id)
+    tags_module.require_known_tags(tags, data.excluded_tags, organization_id)
     return repo.create(data.model_dump(), organization_id)
 
 
@@ -92,8 +96,9 @@ def update_project(
     project_id: str,
     data: ProjectCreate,
     organization_id: str = Depends(require_org_member),
+    tags: CatalogRepository[Tag] = Depends(get_tag_repo),
 ):
-    tags_module.require_known_tags(data.excluded_tags, organization_id)
+    tags_module.require_known_tags(tags, data.excluded_tags, organization_id)
     project = repo.update(project_id, data.model_dump(), organization_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
