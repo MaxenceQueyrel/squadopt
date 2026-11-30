@@ -6,7 +6,7 @@ from sqlalchemy import pool
 from alembic import context
 
 from api.core.config import get_configs
-from api.db import models  # noqa: F401 — registers tables on Base.metadata
+from api.db import business, models  # noqa: F401 — registers tables on Base.metadata
 from api.db.base import Base
 
 config = context.config
