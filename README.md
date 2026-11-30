@@ -112,8 +112,8 @@ make hooks-install
 # 5. In a first terminal — Postgres on :5432
 make infra
 
-# 6. Create the auth schema
-cd backend && uv run alembic upgrade head && cd ..
+# 6. Create the database schema
+cd backend && DEBUG=true uv run alembic upgrade head && cd ..
 
 # 7. In a second terminal — API server
 make run-backend      # runs on http://localhost:8000
@@ -206,18 +206,19 @@ A job failing blocks the PR from merging once branch protection on `main`/`dev` 
 
 ## Configuration
 
-The defaults match the local stack, so no configuration is needed to get started. [.env.example](.env.example) lists every variable:
+The defaults match the local stack, except that the backend refuses to start with the default `JWT_SECRET` unless `DEBUG=true`. `make run-backend` and the Docker dev stack set `DEBUG=true`; local `alembic` and `backend/scripts/*.py` commands need it too (prefix the command with `DEBUG=true`, or put it in `backend/.env`), or a real `JWT_SECRET`. [.env.example](.env.example) lists every variable:
 
 ```dotenv
 # Backend
-DEBUG=false
+DEBUG=true
 CORS_ORIGINS=http://localhost:3000
 DATABASE_URL=postgresql+psycopg://team_manager:team_manager@localhost:5432/team_manager
+# Must be changed whenever DEBUG=false: the backend refuses to start with it.
 JWT_SECRET=change-me
 JWT_ACCESS_TTL_MINUTES=15
 REFRESH_TTL_DAYS=30
 
-# Frontend (VITE_ prefix exposes the value to the browser build)
+# Frontend (prefix with VITE_ to expose to the browser)
 VITE_API_URL=http://localhost:8000
 ```
 

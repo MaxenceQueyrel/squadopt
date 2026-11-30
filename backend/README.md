@@ -35,7 +35,7 @@ make run-backend
 
 # Or manually from the backend directory
 cd backend
-uv run uvicorn api.main:app --reload --port 8000
+DEBUG=true uv run uvicorn api.main:app --reload --port 8000
 ```
 
 API is available at <http://localhost:8000>.  
@@ -45,7 +45,7 @@ Interactive docs: <http://localhost:8000/docs> (Swagger UI) / <http://localhost:
 
 ## Environment variables
 
-Set in the repo-root `.env` (copy from `.env.example`):
+Export them, or set them in `backend/.env` (copy from `.env.example`), which the backend reads from the directory it runs in:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -201,7 +201,7 @@ make dev
 docker compose -f infra/docker-compose.dev.yml up -d postgres
 ```
 
-`DATABASE_URL` (see [Environment variables](#environment-variables)) already points at this service by default. All commands below run from `backend/`:
+`DATABASE_URL` (see [Environment variables](#environment-variables)) already points at this service by default. All commands below run from `backend/`, with `DEBUG=true` exported (or in `backend/.env`) or a real `JWT_SECRET`, since the settings refuse the default secret otherwise:
 
 ```bash
 # Apply all migrations (creates the schema + seeds manager/employee roles)

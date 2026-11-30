@@ -70,8 +70,9 @@ install-frontend: ## Install frontend dependencies
 hooks-install:   ## Install git pre-commit hooks (lefthook)
 	lefthook install
 
+# DEBUG=true lets the backend start with the default JWT_SECRET.
 run-backend:      ## Run the API server locally with hot-reload
-	cd backend && uv run uvicorn api.main:app --reload --port 8000
+	cd backend && DEBUG=true uv run uvicorn api.main:app --reload --port 8000
 
 run-frontend:     ## Run the frontend dev server locally
 	cd frontend && bun run dev
