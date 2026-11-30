@@ -1,4 +1,6 @@
 import os
+import uuid
+from collections.abc import Generator
 
 import pytest
 
@@ -10,8 +12,12 @@ os.environ.setdefault(
     "DATABASE_URL",
     f"postgresql+psycopg://team_manager:team_manager@localhost:5432/{TEST_DATABASE}",
 )
+# Settings refuses the default JWT secret outside debug, and the tests run with
+# debug off like production.
+os.environ.setdefault("JWT_SECRET", "test-secret")
 
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import delete, select  # noqa: E402
 
 from api.db.models import (  # noqa: E402
     Organization,
@@ -20,11 +26,17 @@ from api.db.models import (  # noqa: E402
     User,
     UserRole,
 )
+from api.db.business import JobRole, Skill  # noqa: E402
 from api.db.session import SessionLocal, engine  # noqa: E402
 from api.main import app  # noqa: E402
+from api.models.person import Person  # noqa: E402
+from api.models.project import Project  # noqa: E402
+from api.repositories.person_repository import PersonRepository  # noqa: E402
+from api.repositories.project_repository import ProjectRepository  # noqa: E402
+from api.repositories.team_repository import TeamRepository  # noqa: E402
 
-# _cleanup_users deletes every user and organization, so refuse to run against
-# anything but the test database (e.g. a DATABASE_URL exported for the dev app).
+# Tests marked `commits` commit for real, so refuse to run against anything but
+# the test database (e.g. a DATABASE_URL exported for the dev app).
 # Checked at import rather than in a session hook: from the repo root this
 # conftest is only loaded during collection, after pytest_sessionstart has run.
 if engine.url.database != TEST_DATABASE:
@@ -41,16 +53,55 @@ def client():
 
 
 @pytest.fixture(autouse=True)
-def _cleanup_users():
+def _test_transaction(request):
+    """Runs the test in one transaction that is rolled back at teardown.
+
+    Every session the app and the tests open while it runs is bound to that
+    transaction's connection, each inside a savepoint, so a handler's commit only
+    releases its savepoint and a failing handler still rolls back its own writes.
+
+    Tests marked `commits` need real, separate connections (concurrent requests,
+    a subprocess); they commit, and the users and organizations they create are
+    deleted at teardown, which cascades to their business data.
+    """
+    if request.node.get_closest_marker("commits"):
+        yield from _delete_created_users_and_organizations()
+        return
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        SessionLocal.configure(
+            bind=connection, join_transaction_mode="create_savepoint"
+        )
+        try:
+            yield
+        finally:
+            SessionLocal.configure(
+                bind=engine, join_transaction_mode="conditional_savepoint"
+            )
+            transaction.rollback()
+
+
+def _delete_created_users_and_organizations() -> Generator[None]:
+    with SessionLocal() as db:
+        user_ids = set(db.scalars(select(User.id)))
+        organization_ids = set(db.scalars(select(Organization.id)))
     yield
-    db = SessionLocal()
-    db.query(OrganizationMember).delete()
-    db.query(Organization).delete()
-    db.query(RefreshToken).delete()
-    db.query(UserRole).delete()
-    db.query(User).delete()
-    db.commit()
-    db.close()
+    with SessionLocal() as db:
+        new_users = select(User.id).where(User.id.not_in(user_ids))
+        new_organizations = select(Organization.id).where(
+            Organization.id.not_in(organization_ids)
+        )
+        db.execute(
+            delete(OrganizationMember).where(
+                OrganizationMember.organization_id.in_(new_organizations)
+                | OrganizationMember.user_id.in_(new_users)
+            )
+        )
+        db.execute(delete(Organization).where(Organization.id.in_(new_organizations)))
+        db.execute(delete(RefreshToken).where(RefreshToken.user_id.in_(new_users)))
+        db.execute(delete(UserRole).where(UserRole.user_id.in_(new_users)))
+        db.execute(delete(User).where(User.id.in_(new_users)))
+        db.commit()
 
 
 def register_and_login(client, email, password="hunter2pass") -> dict[str, str]:
@@ -124,3 +175,74 @@ def one_phase(
             "date_range": dict(date_range),
         }
     ]
+
+
+def seed_person(organization_id: str, person_id: str, **fields) -> None:
+    """Stores a person with a chosen id straight in the database.
+
+    The API generates person ids, so tests that need fixed ids seed through the
+    repository. The person's role and skills are added to the catalogs first.
+    """
+    person = Person.model_validate(
+        {
+            "name": person_id,
+            "role": "dev",
+            "seniority": "mid",
+            **fields,
+            "id": person_id,
+            "organization_id": organization_id,
+        }
+    )
+    with SessionLocal() as db:
+        _ensure_catalog_entries(db, organization_id, JobRole, [person.role])
+        _ensure_catalog_entries(
+            db, organization_id, Skill, [skill.id for skill in person.skills]
+        )
+        PersonRepository(db).create(person.model_dump(), organization_id)
+        db.commit()
+
+
+def seed_project(organization_id: str, project_id: str, **fields) -> None:
+    """Stores a project with a chosen id straight in the database.
+
+    Defaults to a single dated `main` phase. Unlike the API, it accepts what
+    `Project` loads, such as undated phases. The phases' skills are added to the
+    catalog first.
+    """
+    project = Project.model_validate(
+        {
+            "name": project_id,
+            "phases": one_phase(),
+            **fields,
+            "id": project_id,
+            "organization_id": organization_id,
+        }
+    )
+    with SessionLocal() as db:
+        _ensure_catalog_entries(
+            db,
+            organization_id,
+            Skill,
+            [
+                requirement.id
+                for phase in project.phases
+                for requirement in phase.skill_requirements
+            ],
+        )
+        ProjectRepository(db).create(project.model_dump(), organization_id)
+        db.commit()
+
+
+def seed_team(organization_id: str, team_id: str, **fields) -> None:
+    """Stores a team with a chosen id straight in the database, as `Team` loads it."""
+    with SessionLocal() as db:
+        TeamRepository(db).create({**fields, "id": team_id}, organization_id)
+        db.commit()
+
+
+def _ensure_catalog_entries(db, organization_id, row_type, ids) -> None:
+    org = uuid.UUID(organization_id)
+    for entry_id in dict.fromkeys(ids):
+        if db.get(row_type, (org, entry_id)) is None:
+            db.add(row_type(organization_id=org, id=entry_id, description=""))
+    db.flush()

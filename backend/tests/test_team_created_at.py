@@ -1,24 +1,7 @@
-import json
 from datetime import UTC, datetime
 
-import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
-from api.models.project import Project
-from api.models.team import Team
-from api.repositories.file_repository import FileRepository
-from api.v1 import projects as projects_module
-from api.v1 import teams as teams_module
-from tests.conftest import one_phase
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(projects_module, "repo", FileRepository("projects", Project))
-    monkeypatch.setattr(teams_module, "repo", FileRepository("teams", Team))
-    return TestClient(app)
+from tests.conftest import one_phase, seed_person, seed_project, seed_team
 
 
 def _create_project(client, headers) -> str:
@@ -32,6 +15,7 @@ def _create_project(client, headers) -> str:
 
 
 def test_create_team_sets_created_at(client, org_headers):
+    seed_person(org_headers["X-Organization-Id"], "alice")
     project_id = _create_project(client, org_headers)
     before = datetime.now(UTC)
 
@@ -39,7 +23,9 @@ def test_create_team_sets_created_at(client, org_headers):
         "/api/v1/teams/",
         json={
             "project_id": project_id,
-            "members": [{"person_id": "alice", "fte_allocation": 1.0, "phase_id": "main"}],
+            "members": [
+                {"person_id": "alice", "fte_allocation": 1.0, "phase_id": "main"}
+            ],
             "optimization_score": 1.0,
             "optimization_max_score": 1.0,
         },
@@ -72,20 +58,19 @@ def test_create_team_ignores_client_supplied_created_at(client, org_headers):
     assert not response.json()["created_at"].startswith("2000-01-01")
 
 
-def test_legacy_team_without_created_at_loads(client, org_headers, tmp_path):
+def test_stored_team_without_created_at_loads(client, org_headers):
     organization_id = org_headers["X-Organization-Id"]
-    legacy = {
-        "id": "legacy-team",
-        "organization_id": organization_id,
+    seed_project(organization_id, "some-project")
+    stored = {
         "project_id": "some-project",
         "members": [],
         "is_optimized": True,
         "optimization_score": 1.0,
         "optimization_max_score": 1.0,
     }
-    (tmp_path / "teams.json").write_text(json.dumps([legacy]))
+    seed_team(organization_id, "stored-team", **stored)
 
-    response = client.get("/api/v1/teams/legacy-team", headers=org_headers)
+    response = client.get("/api/v1/teams/stored-team", headers=org_headers)
 
     assert response.status_code == 200
     assert response.json()["created_at"] is None

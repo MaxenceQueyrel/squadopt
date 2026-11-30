@@ -1,36 +1,7 @@
 import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
-from api.models.assignment import Assignment
-from api.models.person import Person
-from api.models.project import Project
-from api.models.role import Role as RoleCatalogEntry
-from api.models.tag import Tag
-from api.models.team import Team
-from api.repositories.file_repository import FileRepository
-from api.v1 import assignments as assignments_module
-from api.v1 import people as people_module
-from api.v1 import projects as projects_module
-from api.v1 import roles as roles_module
-from api.v1 import tags as tags_module
-from api.v1 import teams as teams_module
 from optimizer.models import Seniority
 from tests.conftest import one_phase
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(people_module, "repo", FileRepository("people", Person))
-    monkeypatch.setattr(projects_module, "repo", FileRepository("projects", Project))
-    monkeypatch.setattr(teams_module, "repo", FileRepository("teams", Team))
-    monkeypatch.setattr(roles_module, "repo", FileRepository("roles", RoleCatalogEntry))
-    monkeypatch.setattr(tags_module, "repo", FileRepository("tags", Tag))
-    monkeypatch.setattr(
-        assignments_module, "repo", FileRepository("assignments", Assignment)
-    )
-    return TestClient(app)
 
 
 @pytest.fixture
@@ -129,7 +100,8 @@ def test_project_can_be_created_and_updated_with_excluded_tags(client, headers):
     )
 
     assert response.status_code == 200
-    assert response.json()["excluded_tags"] == ["External", "Contractor"]
+    # Tag links have no order: they list sorted by id.
+    assert response.json()["excluded_tags"] == ["Contractor", "External"]
 
 
 def test_create_project_rejects_unknown_excluded_tags(client, headers):

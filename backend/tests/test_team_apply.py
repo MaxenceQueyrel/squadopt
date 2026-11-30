@@ -1,28 +1,13 @@
-import json
-
 import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
-from api.models.assignment import Assignment
-from api.models.project import Project
-from api.models.team import Team
-from api.repositories.file_repository import FileRepository
-from api.v1 import assignments as assignments_module
-from api.v1 import projects as projects_module
-from api.v1 import teams as teams_module
-from tests.conftest import ONE_FTE_NEED, create_org, one_phase, register_and_login
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(projects_module, "repo", FileRepository("projects", Project))
-    monkeypatch.setattr(teams_module, "repo", FileRepository("teams", Team))
-    monkeypatch.setattr(
-        assignments_module, "repo", FileRepository("assignments", Assignment)
-    )
-    return TestClient(app)
+from tests.conftest import (
+    ONE_FTE_NEED,
+    create_org,
+    one_phase,
+    register_and_login,
+    seed_person,
+    seed_project,
+)
 
 
 PHASES = [
@@ -37,6 +22,18 @@ PHASES = [
         "date_range": {"start": "2026-02-01", "end": "2026-03-31"},
     },
 ]
+
+
+@pytest.fixture(autouse=True)
+def _seed(org_headers):
+    organization_id = org_headers["X-Organization-Id"]
+    for person_id in ("alice", "bob", "carol"):
+        seed_person(organization_id, person_id)
+    seed_project(
+        organization_id,
+        "other-project",
+        phases=[*one_phase(), PHASES[0]],
+    )
 
 
 def _create_project(client, headers, **overrides) -> str:
@@ -97,60 +94,16 @@ def test_phased_team_creates_one_assignment_per_member_with_phase_dates(
     assert len(_list_assignments(client, org_headers)) == 2
 
 
-def test_legacy_team_applies_to_the_main_phase_of_its_migrated_project(
-    client, org_headers, tmp_path
-):
-    organization_id = org_headers["X-Organization-Id"]
-    legacy_project = {
-        "id": "legacy-project",
-        "organization_id": organization_id,
-        "name": "Legacy",
-        "skill_requirements": [ONE_FTE_NEED],
-        "date_ranges": [
-            {"start": "2026-01-01", "end": "2026-01-31"},
-            {"start": "2026-03-01", "end": "2026-03-31"},
-        ],
-        "phases": [],
-    }
-    legacy_team = {
-        "id": "legacy-team",
-        "organization_id": organization_id,
-        "project_id": "legacy-project",
-        "members": [{"person_id": "alice", "fte_allocation": 0.6, "phase_id": None}],
-        "coverage": [
-            {
-                "phase_id": None,
-                "required_fte": 1.0,
-                "staffed_fte": 0.6,
-                "available_fte": 1.0,
-                "fte_met": False,
-                "skills": [],
-            }
-        ],
-    }
-    (tmp_path / "projects.json").write_text(json.dumps([legacy_project]))
-    (tmp_path / "teams.json").write_text(json.dumps([legacy_team]))
-
-    team = client.get("/api/v1/teams/legacy-team", headers=org_headers).json()
-    response = _apply(client, org_headers, "legacy-team")
-
-    assert [m["phase_id"] for m in team["members"]] == ["main"]
-    assert [c["phase_id"] for c in team["coverage"]] == ["main"]
-    assert response.status_code == 201
-    assert [
-        (a["person_id"], a["phase_id"], a["start"], a["end"]) for a in response.json()
-    ] == [("alice", "main", "2026-01-01", "2026-01-31")]
-
-
 def test_stored_phase_without_date_range_returns_400_and_writes_nothing(
-    client, org_headers, tmp_path
+    client, org_headers
 ):
     # The API no longer saves undated phases, but projects stored before can have them.
-    project_id = _create_project(client, org_headers)
-    projects_file = tmp_path / "projects.json"
-    stored = json.loads(projects_file.read_text())
-    stored[0]["phases"][1]["date_range"] = None
-    projects_file.write_text(json.dumps(stored))
+    project_id = "undated"
+    seed_project(
+        org_headers["X-Organization-Id"],
+        project_id,
+        phases=[PHASES[0], {**PHASES[1], "date_range": None}],
+    )
     team_id = _create_team(
         client,
         org_headers,

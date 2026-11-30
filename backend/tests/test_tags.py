@@ -1,25 +1,7 @@
 import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
-from api.models.person import Person
-from api.models.role import Role as RoleCatalogEntry
-from api.models.tag import Tag
-from api.repositories.file_repository import FileRepository
-from api.v1 import people as people_module
-from api.v1 import roles as roles_module
-from api.v1 import tags as tags_module
 from optimizer.models import Seniority
 from tests.conftest import create_org
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(people_module, "repo", FileRepository("people", Person))
-    monkeypatch.setattr(roles_module, "repo", FileRepository("roles", RoleCatalogEntry))
-    monkeypatch.setattr(tags_module, "repo", FileRepository("tags", Tag))
-    return TestClient(app)
 
 
 @pytest.fixture

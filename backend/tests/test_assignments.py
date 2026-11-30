@@ -1,21 +1,25 @@
-import json
-
 import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
-from api.models.assignment import Assignment
-from api.repositories.file_repository import FileRepository
-from api.v1 import assignments as assignments_module
+from api.db.session import SessionLocal
+from api.repositories.assignment_repository import AssignmentRepository
+from tests.conftest import PHASE_DATES, ONE_FTE_NEED, seed_person, seed_project
 
 
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(
-        assignments_module, "repo", FileRepository("assignments", Assignment)
-    )
-    return TestClient(app)
+@pytest.fixture(autouse=True)
+def _seed(org_headers):
+    organization_id = org_headers["X-Organization-Id"]
+    for person_id in ("person-1", "person-2"):
+        seed_person(organization_id, person_id)
+    phases = [
+        {
+            "id": phase_id,
+            "skill_requirements": [ONE_FTE_NEED],
+            "date_range": PHASE_DATES,
+        }
+        for phase_id in ("main", "phase-1")
+    ]
+    for project_id in ("project-1", "project-2"):
+        seed_project(organization_id, project_id, phases=phases)
 
 
 def _create_assignment(client, headers, **overrides):
@@ -327,28 +331,50 @@ def test_float_round_off_does_not_block_a_full_allocation(client, org_headers):
         assert response.status_code == 201
 
 
+def test_stored_assignment_ending_before_it_starts_loads_and_can_be_deleted(
+    client, org_headers
+):
+    # The API no longer saves reversed assignments, but rows stored before can be.
+    with SessionLocal() as db:
+        AssignmentRepository(db).create(
+            {
+                "id": "reversed",
+                "person_id": "person-1",
+                "project_id": "project-1",
+                "phase_id": "main",
+                "ratio": 1.0,
+                "start": "2026-01-31",
+                "end": "2026-01-01",
+            },
+            org_headers["X-Organization-Id"],
+        )
+        db.commit()
+
+    listed = client.get("/api/v1/assignments/", headers=org_headers)
+    deleted = client.delete("/api/v1/assignments/reversed", headers=org_headers)
+
+    assert [a["id"] for a in listed.json()] == ["reversed"]
+    assert deleted.status_code == 204
+
+
 def test_create_assignment_without_phase_id_is_rejected(client, org_headers):
     response = _create_assignment(client, org_headers, phase_id=None)
 
     assert response.status_code == 422
 
 
-def test_legacy_assignment_without_phase_id_loads_in_the_main_phase(
-    client, org_headers, tmp_path
+@pytest.mark.parametrize(
+    ("overrides", "detail"),
+    [
+        ({"person_id": "ghost"}, "Unknown person: ghost"),
+        ({"project_id": "ghost"}, "Unknown project: ghost"),
+        ({"phase_id": "ghost"}, "Project 'project-1' has no phase 'ghost'"),
+    ],
+)
+def test_create_assignment_with_an_unknown_reference_returns_400(
+    client, org_headers, overrides, detail
 ):
-    legacy = {
-        "id": "legacy-assignment",
-        "organization_id": org_headers["X-Organization-Id"],
-        "person_id": "person-1",
-        "project_id": "project-1",
-        "ratio": 1.0,
-        "start": "2026-01-01",
-        "end": "2026-01-31",
-        "phase_id": None,
-    }
-    (tmp_path / "assignments.json").write_text(json.dumps([legacy]))
+    response = _create_assignment(client, org_headers, **overrides)
 
-    response = client.get("/api/v1/assignments/legacy-assignment", headers=org_headers)
-
-    assert response.status_code == 200
-    assert response.json()["phase_id"] == "main"
+    assert response.status_code == 400
+    assert response.json() == {"detail": detail}

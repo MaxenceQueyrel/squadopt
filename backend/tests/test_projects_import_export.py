@@ -1,23 +1,8 @@
 import json
 
 import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
-from api.models.project import Project
-from api.models.tag import Tag
-from api.repositories.file_repository import FileRepository
-from api.v1 import projects as projects_module
-from api.v1 import tags as tags_module
 from tests.conftest import ONE_FTE_NEED, PHASE_DATES, create_org, one_phase
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(projects_module, "repo", FileRepository("projects", Project))
-    monkeypatch.setattr(tags_module, "repo", FileRepository("tags", Tag))
-    return TestClient(app)
 
 
 def _create_project(client, headers, **overrides):
@@ -516,7 +501,7 @@ def test_export_round_trips_excluded_tags_and_creates_missing_tags(client, org_h
     imported = client.get(
         f"/api/v1/projects/{excluding['id']}", headers=other_org_headers
     ).json()
-    assert imported["excluded_tags"] == ["External", "Contractor"]
+    assert imported["excluded_tags"] == ["Contractor", "External"]
     imported_open = client.get(
         f"/api/v1/projects/{open_project['id']}", headers=other_org_headers
     ).json()

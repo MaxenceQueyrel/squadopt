@@ -1,35 +1,9 @@
 import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
-from api.models.assignment import Assignment
-from api.models.person import Person
-from api.models.project import Project
-from api.models.role import Role as RoleCatalogEntry
-from api.models.team import Team
-from api.repositories.file_repository import FileRepository
-from api.v1 import assignments as assignments_module
 from api.v1 import optimization as optimization_module
-from api.v1 import people as people_module
-from api.v1 import projects as projects_module
-from api.v1 import roles as roles_module
-from api.v1 import teams as teams_module
 from optimizer.domain.solver import InfeasibleAssignmentError, InfeasiblePortfolioError
 from optimizer.models import InfeasibilityReason, PhaseConflict, Seniority
 from tests.conftest import ONE_FTE_NEED, create_org, one_phase, register_and_login
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(people_module, "repo", FileRepository("people", Person))
-    monkeypatch.setattr(projects_module, "repo", FileRepository("projects", Project))
-    monkeypatch.setattr(teams_module, "repo", FileRepository("teams", Team))
-    monkeypatch.setattr(roles_module, "repo", FileRepository("roles", RoleCatalogEntry))
-    monkeypatch.setattr(
-        assignments_module, "repo", FileRepository("assignments", Assignment)
-    )
-    return TestClient(app)
 
 
 @pytest.fixture

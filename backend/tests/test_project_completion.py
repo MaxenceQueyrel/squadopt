@@ -1,20 +1,4 @@
-import json
-
-import pytest
-from fastapi.testclient import TestClient
-
-from api.main import app
-from api.models.project import Project
-from api.repositories.file_repository import FileRepository
-from api.v1 import projects as projects_module
-from tests.conftest import ONE_FTE_NEED, one_phase
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(projects_module, "repo", FileRepository("projects", Project))
-    return TestClient(app)
+from tests.conftest import one_phase
 
 
 def _create_project(client, headers) -> dict:
@@ -71,61 +55,3 @@ def test_put_rejects_invalid_completed_at(client, org_headers):
     response = _put(client, org_headers, project, completed_at="soon")
 
     assert response.status_code == 422
-
-
-def test_legacy_project_without_completed_at_loads_as_open(
-    client, org_headers, tmp_path
-):
-    organization_id = org_headers["X-Organization-Id"]
-    legacy = {
-        "id": "legacy-project",
-        "organization_id": organization_id,
-        "name": "Legacy",
-        "description": "",
-        "skill_requirements": [ONE_FTE_NEED],
-        "date_ranges": [],
-        "phases": [],
-        "priority": "medium",
-    }
-    (tmp_path / "projects.json").write_text(json.dumps([legacy]))
-
-    response = client.get("/api/v1/projects/legacy-project", headers=org_headers)
-
-    assert response.status_code == 200
-    assert response.json()["completed_at"] is None
-
-
-def test_legacy_project_with_squads_loads_without_them(client, org_headers, tmp_path):
-    legacy = {
-        "id": "legacy-project",
-        "organization_id": org_headers["X-Organization-Id"],
-        "name": "Legacy",
-        "skill_requirements": [ONE_FTE_NEED],
-        "squads": [{"member_ids": ["p-alice", "p-bob"]}],
-    }
-    (tmp_path / "projects.json").write_text(json.dumps([legacy]))
-
-    response = client.get("/api/v1/projects/legacy-project", headers=org_headers)
-
-    assert response.status_code == 200
-    assert "squads" not in response.json()
-
-
-def test_legacy_project_with_inclusions_and_exclusions_loads_without_them(
-    client, org_headers, tmp_path
-):
-    legacy = {
-        "id": "legacy-project",
-        "organization_id": org_headers["X-Organization-Id"],
-        "name": "Legacy",
-        "skill_requirements": [ONE_FTE_NEED],
-        "excluded_person_ids": ["p-carol"],
-        "included_person_ids": ["p-alice"],
-    }
-    (tmp_path / "projects.json").write_text(json.dumps([legacy]))
-
-    response = client.get("/api/v1/projects/legacy-project", headers=org_headers)
-
-    assert response.status_code == 200
-    assert "excluded_person_ids" not in response.json()
-    assert "included_person_ids" not in response.json()

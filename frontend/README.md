@@ -54,7 +54,7 @@ One-time setup:
 cd frontend && bunx playwright install chromium
 ```
 
-Run the whole suite against its own isolated stack (tmpfs Postgres on `:5433`, backend on `:8001`, Vite on `:3001`), so it can run while your dev app is up on `:3000`/`:8000` and never touches its database or `backend/data/*.json`. Docker must be running:
+Run the whole suite against its own isolated stack (tmpfs Postgres on `:5433`, backend on `:8001`, Vite on `:3001`), so it can run while your dev app is up on `:3000`/`:8000` and never touches its database. Docker must be running:
 
 ```bash
 make test-e2e            # from repo root; runs scripts/test-e2e.sh headlessly

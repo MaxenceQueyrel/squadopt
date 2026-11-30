@@ -16,13 +16,6 @@ from api.schemas.organizations import (
     OrganizationOut,
     OrganizationUpdate,
 )
-from api.v1 import assignments as assignments_module
-from api.v1 import people as people_module
-from api.v1 import projects as projects_module
-from api.v1 import roles as roles_module
-from api.v1 import skills as skills_module
-from api.v1 import tags as tags_module
-from api.v1 import teams as teams_module
 
 router = APIRouter()
 
@@ -163,16 +156,8 @@ def delete_organization(
     organization: Organization = Depends(require_org_owner),
     db: Session = Depends(get_db),
 ):
-    for module in (
-        people_module,
-        projects_module,
-        teams_module,
-        assignments_module,
-        roles_module,
-        skills_module,
-        tags_module,
-    ):
-        module.repo.delete_all(str(organization.id))
+    # Every business-data row goes with the organization row, in this one
+    # transaction, through the organization_id foreign keys' ON DELETE CASCADE.
     db.execute(
         delete(OrganizationMember).where(
             OrganizationMember.organization_id == organization.id

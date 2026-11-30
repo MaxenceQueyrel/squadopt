@@ -112,8 +112,8 @@ make hooks-install
 # 5. In a first terminal — Postgres on :5432
 make infra
 
-# 6. Create the auth schema
-cd backend && uv run alembic upgrade head && cd ..
+# 6. Create the database schema
+cd backend && DEBUG=true uv run alembic upgrade head && cd ..
 
 # 7. In a second terminal — API server
 make run-backend      # runs on http://localhost:8000
@@ -165,7 +165,7 @@ make clean               Remove caches and build artifacts
 
 ### Backend tests use their own database
 
-`make test-api` runs against a separate `team_manager_test` database on the dev Postgres (`:5432`, started by `make infra`). It never touches the dev `team_manager` database. The target creates the test database if it doesn't exist, applies the Alembic migrations, then runs pytest. The tests wipe users and organizations after each test, so [backend/tests/conftest.py](backend/tests/conftest.py) aborts the run if `DATABASE_URL` names any other database.
+`make test-api` runs against a separate `team_manager_test` database on the dev Postgres (`:5432`, started by `make infra`). It never touches the dev `team_manager` database. The target creates the test database if it doesn't exist, applies the Alembic migrations, then runs pytest. Each test's writes are rolled back at teardown, but a few tests commit for real, so [backend/tests/conftest.py](backend/tests/conftest.py) aborts the run if `DATABASE_URL` names any other database.
 
 To use another Postgres server, override the test URL (the database name must stay `team_manager_test`): `make test-api TEST_DATABASE_URL=postgresql+psycopg://user:pass@host:5433/team_manager_test`. `make test-api` ignores `DATABASE_URL`.
 
@@ -178,7 +178,6 @@ To use another Postgres server, override the test URL (the database name must st
 | Frontend (Vite) | `:3000` | `:3001` |
 | Backend (uvicorn) | `:8000` | `:8001` |
 | Postgres | `:5432`, persistent volume | `:5433`, `tmpfs` ([infra/docker-compose.e2e.yml](infra/docker-compose.e2e.yml)), removed after the run |
-| JSON data | `backend/data/` | temporary copy, removed after the run |
 
 [scripts/test-e2e.sh](scripts/test-e2e.sh) starts the e2e Postgres, applies the Alembic migrations, runs the backend on `:8001` and lets Playwright start its own Vite on `:3001`. Docker must be running.
 
@@ -207,28 +206,25 @@ A job failing blocks the PR from merging once branch protection on `main`/`dev` 
 
 ## Configuration
 
-The defaults match the local stack, so no configuration is needed to get started. [.env.example](.env.example) lists every variable:
+The defaults match the local stack, except that the backend refuses to start with the default `JWT_SECRET` unless `DEBUG=true`. `make run-backend` and the Docker dev stack set `DEBUG=true`; local `alembic` and `backend/scripts/*.py` commands need it too (prefix the command with `DEBUG=true`, or put it in `backend/.env`), or a real `JWT_SECRET`. [.env.example](.env.example) lists every variable:
 
 ```dotenv
 # Backend
-DATA_DIR=./backend/data      # directory of the JSON data files
-DEBUG=false
+DEBUG=true
 CORS_ORIGINS=http://localhost:3000
 DATABASE_URL=postgresql+psycopg://team_manager:team_manager@localhost:5432/team_manager
+# Must be changed whenever DEBUG=false: the backend refuses to start with it.
 JWT_SECRET=change-me
 JWT_ACCESS_TTL_MINUTES=15
 REFRESH_TTL_DAYS=30
 
-# Frontend (VITE_ prefix exposes the value to the browser build)
+# Frontend (prefix with VITE_ to expose to the browser)
 VITE_API_URL=http://localhost:8000
 ```
 
-To override a value, export it as an environment variable. The backend also reads a `.env` file from the directory it runs in, which is `backend/` for `make run-backend`: paths in that file are then relative to `backend/`, so `DATA_DIR` would be `./data`. Vite reads its own `.env` from `frontend/`. The Docker stacks set their variables in the compose files.
+To override a value, export it as an environment variable. The backend also reads a `.env` file from the directory it runs in, which is `backend/` for `make run-backend`. Vite reads its own `.env` from `frontend/`. The Docker stacks set their variables in the compose files.
 
-Data is split across two stores:
-
-- **Postgres** (`DATABASE_URL`) holds users, roles, permissions, refresh tokens, organizations and organization members, managed with SQLAlchemy + Alembic — see [backend/README.md](backend/README.md#database-auth-schema).
-- **JSON files** in `DATA_DIR` hold people, projects, teams, skills, roles and assignments, each record tagged with its `organization_id`. The directory is gitignored and the files are created empty on first use.
+All data is in **Postgres** (`DATABASE_URL`): users, roles, permissions, refresh tokens, organizations and organization members, and each organization's business data (skills, roles, tags, people, projects, assignments, teams), managed with SQLAlchemy + Alembic — see [backend/README.md](backend/README.md#data-layer).
 
 ---
 

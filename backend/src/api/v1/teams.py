@@ -6,25 +6,34 @@ from api.core.deps import require_org_member
 from api.models.assignment import Assignment, AssignmentBase, AssignmentCreate
 from api.models.project import Project
 from api.models.team import ApplyBatchRequest, Team, TeamCreate
-from api.repositories.file_repository import FileRepository
-from api.v1 import assignments as assignments_module
-from api.v1 import people as people_module
-from api.v1 import projects as projects_module
+from api.repositories.assignment_repository import (
+    AssignmentRepository,
+    get_assignment_repo,
+)
+from api.repositories.person_repository import PersonRepository, get_person_repo
+from api.repositories.project_repository import ProjectRepository, get_project_repo
+from api.repositories.team_repository import TeamRepository, get_team_repo
 from optimizer.grid import GRID_TOLERANCE
 from optimizer.models import ProjectInput
 from optimizer.schedule import schedule_anchor, shift_project
 
 router = APIRouter()
-repo: FileRepository[Team] = FileRepository("teams", Team)
 
 
 @router.get("/", response_model=list[Team])
-def list_teams(organization_id: str = Depends(require_org_member)):
+def list_teams(
+    organization_id: str = Depends(require_org_member),
+    repo: TeamRepository = Depends(get_team_repo),
+):
     return repo.list(organization_id)
 
 
 @router.get("/{team_id}", response_model=Team)
-def get_team(team_id: str, organization_id: str = Depends(require_org_member)):
+def get_team(
+    team_id: str,
+    organization_id: str = Depends(require_org_member),
+    repo: TeamRepository = Depends(get_team_repo),
+):
     team = repo.get(team_id, organization_id)
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
@@ -32,7 +41,28 @@ def get_team(team_id: str, organization_id: str = Depends(require_org_member)):
 
 
 @router.post("/", response_model=Team, status_code=201)
-def create_team(data: TeamCreate, organization_id: str = Depends(require_org_member)):
+def create_team(
+    data: TeamCreate,
+    organization_id: str = Depends(require_org_member),
+    repo: TeamRepository = Depends(get_team_repo),
+    projects: ProjectRepository = Depends(get_project_repo),
+    people: PersonRepository = Depends(get_person_repo),
+):
+    if not projects.get(data.project_id, organization_id):
+        raise HTTPException(
+            status_code=400, detail=f"Unknown project: {data.project_id}"
+        )
+    people_ids = people.ids(organization_id)
+    unknown = [
+        person_id
+        for person_id in dict.fromkeys(member.person_id for member in data.members)
+        if person_id not in people_ids
+    ]
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown people in members: {', '.join(unknown)}",
+        )
     return repo.create(
         {**data.model_dump(), "is_optimized": True, "created_at": datetime.now(UTC)},
         organization_id,
@@ -80,17 +110,25 @@ def _resolve_assignments(team: Team, project: Project) -> list[AssignmentCreate]
     return resolved
 
 
-def _reject_excluded_members(
-    team: Team, project: Project, organization_id: str
+def _reject_unknown_or_excluded_members(
+    people: PersonRepository, team: Team, project: Project, organization_id: str
 ) -> None:
-    people_by_id = {
-        person.id: person for person in people_module.repo.list(organization_id)
-    }
+    people_by_id = {person.id: person for person in people.list(organization_id)}
+    # Deleting a person deletes the saved teams that include them, but teams
+    # imported from the JSON files can still name people deleted before.
+    unknown = [
+        person_id
+        for person_id in dict.fromkeys(member.person_id for member in team.members)
+        if person_id not in people_by_id
+    ]
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown people in members: {', '.join(unknown)}",
+        )
     excluded: list[str] = []
     for person_id in dict.fromkeys(member.person_id for member in team.members):
-        person = people_by_id.get(person_id)
-        if person is None:
-            continue
+        person = people_by_id[person_id]
         matching = project.excluding_tags(person.tags)
         if matching:
             excluded.append(f"{person.name} ({', '.join(matching)})")
@@ -124,7 +162,14 @@ def _over_allocated_person_ids(
 
 
 @router.post("/{team_id}/apply", response_model=list[Assignment], status_code=201)
-def apply_team(team_id: str, organization_id: str = Depends(require_org_member)):
+def apply_team(
+    team_id: str,
+    organization_id: str = Depends(require_org_member),
+    repo: TeamRepository = Depends(get_team_repo),
+    projects: ProjectRepository = Depends(get_project_repo),
+    people: PersonRepository = Depends(get_person_repo),
+    assignments: AssignmentRepository = Depends(get_assignment_repo),
+):
     """Commits a team proposal as the project's assignments for the phases it covers.
 
     Existing project assignments for those phases are replaced. A team found
@@ -133,27 +178,35 @@ def apply_team(team_id: str, organization_id: str = Depends(require_org_member))
     move with it; `start_window` is kept. Nothing is written, neither
     assignments nor project dates, if any date cannot be resolved or any
     person would exceed 1.0 FTE, or if a member carries a tag the project
-    excludes.
+    excludes. The project and every assignment change are written in the
+    request's transaction, under the organization's assignment lock.
 
     Args:
         team_id: The team to apply.
         organization_id: The active organization.
+        repo: The saved teams.
+        projects: The projects.
+        people: The people.
+        assignments: The assignments.
 
     Returns:
         The created assignments.
 
     Raises:
         HTTPException: 404 if the team or its project is not found; 400 if a
-            member is excluded from the project, a phase lacks dates, or a
-            person would be over-allocated.
+            member no longer exists or is excluded from the project, a phase
+            lacks dates, or a person would be over-allocated.
     """
+    # Taken before anything is read: the session would keep serving rows it read
+    # before a concurrent apply committed.
+    assignments.lock(organization_id)
     team = repo.get(team_id, organization_id)
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
-    project = projects_module.repo.get(team.project_id, organization_id)
+    project = projects.get(team.project_id, organization_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    _reject_excluded_members(team, project, organization_id)
+    _reject_unknown_or_excluded_members(people, team, project, organization_id)
 
     offset = timedelta(0)
     if team.start_date is not None:
@@ -166,7 +219,7 @@ def apply_team(team_id: str, organization_id: str = Depends(require_org_member))
     replaced: list[Assignment] = []
     moved: list[Assignment] = []
     kept: list[Assignment] = []
-    for existing in assignments_module.repo.list(organization_id):
+    for existing in assignments.list(organization_id):
         if existing.project_id != project.id:
             kept.append(existing)
         elif existing.phase_id in covered_phase_ids:
@@ -194,28 +247,33 @@ def apply_team(team_id: str, organization_id: str = Depends(require_org_member))
         )
 
     if offset:
-        projects_module.repo.update(
+        projects.update(
             project.id,
             scheduled.model_dump(exclude={"id", "organization_id"}),
             organization_id,
         )
     for assignment in moved:
-        assignments_module.repo.update(
+        assignments.update(
             assignment.id,
             assignment.model_dump(exclude={"id", "organization_id"}),
             organization_id,
         )
     for existing in replaced:
-        assignments_module.repo.delete(existing.id, organization_id)
+        assignments.delete(existing.id, organization_id)
     return [
-        assignments_module.repo.create(assignment.model_dump(), organization_id)
+        assignments.create(assignment.model_dump(), organization_id)
         for assignment in new_assignments
     ]
 
 
 @router.post("/apply-batch", response_model=list[Assignment], status_code=201)
 def apply_teams(
-    request: ApplyBatchRequest, organization_id: str = Depends(require_org_member)
+    request: ApplyBatchRequest,
+    organization_id: str = Depends(require_org_member),
+    repo: TeamRepository = Depends(get_team_repo),
+    projects: ProjectRepository = Depends(get_project_repo),
+    people: PersonRepository = Depends(get_person_repo),
+    assignments: AssignmentRepository = Depends(get_assignment_repo),
 ):
     """Commits several teams, each of a different project, all at once or not at all.
 
@@ -223,12 +281,17 @@ def apply_teams(
     covers as `apply_team` does: solve-batch freed every assignment of the
     selected projects, so keeping any of them could over-allocate a person the
     solve moved elsewhere. The FTE check runs over every new assignment
-    together, against the assignments that are kept. Nothing is written if any
-    team fails.
+    together, against the assignments that are kept, under the organization's
+    assignment lock. Every write is in the request's transaction, so nothing is
+    written if any team fails.
 
     Args:
         request: The teams to apply.
         organization_id: The active organization.
+        repo: The saved teams.
+        projects: The projects.
+        people: The people.
+        assignments: The assignments.
 
     Returns:
         The created assignments, team by team in request order.
@@ -236,15 +299,16 @@ def apply_teams(
     Raises:
         HTTPException: 404 if a team or its project is not found; 400 if two
             teams belong to the same project, a team has a shifted start, a
-            member is excluded from their team's project, a phase lacks
+            member no longer exists or is excluded from their team's project, a phase lacks
             dates, or a person would be over-allocated.
     """
+    assignments.lock(organization_id)
     teams_and_projects: list[tuple[Team, Project]] = []
     for team_id in request.team_ids:
         team = repo.get(team_id, organization_id)
         if not team:
             raise HTTPException(status_code=404, detail=f"Team '{team_id}' not found")
-        project = projects_module.repo.get(team.project_id, organization_id)
+        project = projects.get(team.project_id, organization_id)
         if not project:
             raise HTTPException(
                 status_code=404, detail=f"Project of team '{team_id}' not found"
@@ -264,7 +328,7 @@ def apply_teams(
             )
 
     for team, project in teams_and_projects:
-        _reject_excluded_members(team, project, organization_id)
+        _reject_unknown_or_excluded_members(people, team, project, organization_id)
 
     new_assignments: list[AssignmentBase] = []
     for team, project in teams_and_projects:
@@ -273,7 +337,7 @@ def apply_teams(
     covered = set(project_ids)
     replaced: list[Assignment] = []
     kept: list[Assignment] = []
-    for existing in assignments_module.repo.list(organization_id):
+    for existing in assignments.list(organization_id):
         if existing.project_id in covered:
             replaced.append(existing)
         else:
@@ -290,14 +354,18 @@ def apply_teams(
         )
 
     for existing in replaced:
-        assignments_module.repo.delete(existing.id, organization_id)
+        assignments.delete(existing.id, organization_id)
     return [
-        assignments_module.repo.create(assignment.model_dump(), organization_id)
+        assignments.create(assignment.model_dump(), organization_id)
         for assignment in new_assignments
     ]
 
 
 @router.delete("/{team_id}", status_code=204)
-def delete_team(team_id: str, organization_id: str = Depends(require_org_member)):
+def delete_team(
+    team_id: str,
+    organization_id: str = Depends(require_org_member),
+    repo: TeamRepository = Depends(get_team_repo),
+):
     if not repo.delete(team_id, organization_id):
         raise HTTPException(status_code=404, detail="Team not found")

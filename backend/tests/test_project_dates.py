@@ -1,20 +1,4 @@
-import json
-
-import pytest
-from fastapi.testclient import TestClient
-
-from api.main import app
-from api.models.project import Project
-from api.repositories.file_repository import FileRepository
-from api.v1 import projects as projects_module
-from tests.conftest import ONE_FTE_NEED, PHASE_DATES, one_phase
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(projects_module, "repo", FileRepository("projects", Project))
-    return TestClient(app)
+from tests.conftest import ONE_FTE_NEED, PHASE_DATES, one_phase, seed_project
 
 
 UNDATED_PHASES = [
@@ -87,14 +71,14 @@ def test_one_day_range_is_accepted(client, org_headers):
     assert response.json()["phases"][0]["date_range"] == one_day
 
 
-def test_stored_undated_project_still_loads(client, org_headers, tmp_path):
-    project = _create(client, org_headers, one_phase()).json()
-    projects_file = tmp_path / "projects.json"
-    stored = json.loads(projects_file.read_text())
-    stored[0]["phases"][0]["date_range"] = None
-    projects_file.write_text(json.dumps(stored))
+def test_stored_undated_project_still_loads(client, org_headers):
+    seed_project(
+        org_headers["X-Organization-Id"],
+        "undated",
+        phases=[{**one_phase()[0], "date_range": None}],
+    )
 
-    response = client.get(f"/api/v1/projects/{project['id']}", headers=org_headers)
+    response = client.get("/api/v1/projects/undated", headers=org_headers)
 
     assert response.status_code == 200
     assert response.json()["phases"][0]["date_range"] is None

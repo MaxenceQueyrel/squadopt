@@ -1,30 +1,9 @@
-import pytest
 from fastapi.testclient import TestClient
 
 from api.main import app
-from api.models.person import Person
-from api.models.role import Role as RoleCatalogEntry
-from api.models.skill import Skill as SkillCatalogEntry
-from api.models.tag import Tag
-from api.repositories.file_repository import FileRepository
-from api.v1 import people as people_module
-from api.v1 import roles as roles_module
-from api.v1 import skills as skills_module
-from api.v1 import tags as tags_module
+from api.repositories.person_repository import PersonRepository
 from optimizer.models import Seniority
 from tests.conftest import create_org
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(people_module, "repo", FileRepository("people", Person))
-    monkeypatch.setattr(roles_module, "repo", FileRepository("roles", RoleCatalogEntry))
-    monkeypatch.setattr(
-        skills_module, "repo", FileRepository("skills", SkillCatalogEntry)
-    )
-    monkeypatch.setattr(tags_module, "repo", FileRepository("tags", Tag))
-    return TestClient(app)
 
 
 def _ensure_role(client, headers, role_id):
@@ -209,6 +188,21 @@ def test_import_creates_missing_role(client, org_headers):
     assert "Ghost Role" in roles
 
 
+def test_failed_import_rolls_back_the_catalog_entries_it_created(
+    client, org_headers, monkeypatch
+):
+    def fail(self, records, organization_id):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(PersonRepository, "create_many", fail)
+    failing_client = TestClient(app, raise_server_exceptions=False)
+
+    response = _upload_csv(failing_client, org_headers, _csv_row(role="Ghost Role"))
+
+    assert response.status_code == 500
+    assert client.get("/api/v1/roles/", headers=org_headers).json() == []
+
+
 def test_import_does_not_recreate_an_existing_role(client, org_headers):
     _ensure_role(client, org_headers, "Frontend Developer")
 
@@ -218,13 +212,13 @@ def test_import_does_not_recreate_an_existing_role(client, org_headers):
     assert response.json()["created_roles"] == []
 
 
-def test_import_with_a_blank_role_does_not_create_a_junk_catalog_entry(
+def test_import_with_a_blank_role_is_rejected_without_a_junk_catalog_entry(
     client, org_headers
 ):
     response = _upload_csv(client, org_headers, _csv_row(role=""))
 
-    assert response.status_code == 200
-    assert response.json()["created_roles"] == []
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Person 'p1' has no role"}
     assert client.get("/api/v1/roles/", headers=org_headers).json() == []
 
 
@@ -282,7 +276,7 @@ def test_import_creates_missing_tags(client, org_headers):
     tags = {t["id"] for t in client.get("/api/v1/tags/", headers=org_headers).json()}
     assert tags == {"External", "Contractor"}
     person = client.get("/api/v1/people/p1", headers=org_headers).json()
-    assert person["tags"] == ["External", "Contractor"]
+    assert person["tags"] == ["Contractor", "External"]
 
 
 def test_import_accepts_a_csv_without_a_tags_column(client, org_headers):

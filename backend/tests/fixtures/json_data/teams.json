@@ -1,0 +1,74 @@
+[
+  {
+    "project_id": "atlas",
+    "members": [
+      {
+        "person_id": "alice",
+        "fte_allocation": 1.0,
+        "skill_allocations": [
+          {
+            "skill_id": "python",
+            "fte": 1.0
+          }
+        ],
+        "phase_id": null
+      }
+    ],
+    "is_optimized": true,
+    "optimization_score": 1.5,
+    "optimization_max_score": 4.0,
+    "coverage": [
+      {
+        "required_fte": 1.0,
+        "staffed_fte": 1.0,
+        "available_fte": 3.0,
+        "fte_met": true,
+        "skills": [
+          {
+            "skill_id": "python",
+            "required_level": 3.0,
+            "required_fte": 1.0,
+            "best_level": 4.0,
+            "covered_fte": 1.0,
+            "met": true
+          }
+        ],
+        "phase_id": null
+      }
+    ],
+    "fully_covered": true,
+    "created_at": "2026-10-26 10:19:37.732074+00:00",
+    "start_date": null,
+    "id": "t-unphased",
+    "organization_id": "11111111-1111-4111-8111-111111111111"
+  },
+  {
+    "project_id": "nova",
+    "members": [
+      {
+        "person_id": "alice",
+        "fte_allocation": 1.0,
+        "skill_allocations": [
+          {
+            "skill_id": "python",
+            "fte": 1.0
+          }
+        ],
+        "phase_id": "design"
+      }
+    ],
+    "is_optimized": false,
+    "optimization_score": null,
+    "optimization_max_score": null,
+    "start_date": "2026-08-03",
+    "id": "t-current",
+    "organization_id": "11111111-1111-4111-8111-111111111111"
+  },
+  {
+    "project_id": "gone",
+    "members": [],
+    "is_optimized": false,
+    "id": "t-project-gone",
+    "organization_id": "11111111-1111-4111-8111-111111111111"
+  }
+]

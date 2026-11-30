@@ -5,7 +5,7 @@ description = "FastAPI application layer for SquadOpt"
 requires-python = ">=3.12"
 dependencies = [
     "squadopt-optimizer",
-    "fastapi>=0.115.0",
+    "fastapi>=0.121.0",
     "uvicorn[standard]>=0.32.0",
     "pydantic>=2.9.0",
     "pydantic-settings>=2.6.0",
@@ -43,6 +43,9 @@ line-length = 88
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+markers = [
+    "commits: commits for real instead of rolling back; cleans up the users and organizations it creates",
+]
 
 [tool.ty.src]
 include = ["src"]

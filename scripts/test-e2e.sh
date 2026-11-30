@@ -3,7 +3,7 @@
 # run alongside the dev app (make run-backend / make run-frontend) without
 # sharing any state with it:
 #   - a throwaway tmpfs Postgres on :5433 (infra/docker-compose.e2e.yml)
-#   - a backend on :8001, backed by a scratch copy of backend/data
+#   - a backend on :8001, all its data in that Postgres
 #   - a frontend dev server on :3001, started by Playwright's webServer
 #     (see frontend/playwright.config.ts)
 #
@@ -30,7 +30,6 @@ fi
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE=(docker compose -f "$ROOT_DIR/infra/docker-compose.e2e.yml")
-E2E_DATA_DIR="$(mktemp -d)"
 BACKEND_PID=""
 
 cleanup() {
@@ -38,17 +37,14 @@ cleanup() {
     kill "$BACKEND_PID" 2>/dev/null || true
   fi
   "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
-  rm -rf "$E2E_DATA_DIR"
 }
 trap cleanup EXIT
-
-cp "$ROOT_DIR"/backend/data/*.json "$E2E_DATA_DIR"/
 
 "${COMPOSE[@]}" up -d --wait
 
 export DATABASE_URL="postgresql+psycopg://team_manager:team_manager@localhost:5433/team_manager"
-export DATA_DIR="$E2E_DATA_DIR"
 export CORS_ORIGINS="http://localhost:3001"
+export JWT_SECRET="e2e-secret"
 
 cd "$ROOT_DIR/backend"
 uv run alembic upgrade head

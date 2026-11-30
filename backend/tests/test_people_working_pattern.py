@@ -1,23 +1,7 @@
-import json
-
 import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
 from api.models.person import Person
-from api.models.role import Role as RoleCatalogEntry
-from api.repositories.file_repository import FileRepository
-from api.v1 import people as people_module
-from api.v1 import roles as roles_module
 from optimizer.models import Seniority
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(people_module, "repo", FileRepository("people", Person))
-    monkeypatch.setattr(roles_module, "repo", FileRepository("roles", RoleCatalogEntry))
-    return TestClient(app)
 
 
 @pytest.fixture
@@ -89,27 +73,17 @@ def test_vacations_round_trip_through_create_and_update(client, org_headers):
     assert updated.json()["vacations"] == []
 
 
-def test_legacy_record_with_fte_capacity_loads_with_defaults_and_is_dropped_on_save(
-    client, org_headers, tmp_path
-):
-    organization_id = org_headers["X-Organization-Id"]
+def test_legacy_record_with_fte_capacity_loads_with_defaults():
     legacy = {
         **_payload(seniority="senior"),
         "id": "legacy",
-        "organization_id": organization_id,
+        "organization_id": "org",
         "fte_capacity": 0.6,
     }
-    (tmp_path / "people.json").write_text(json.dumps([legacy]))
 
-    loaded = client.get("/api/v1/people/legacy", headers=org_headers).json()
+    loaded = Person.model_validate(legacy).model_dump(mode="json")
 
     assert loaded["working_days_per_week"] == 5
     assert loaded["vacations"] == []
     assert loaded["base_capacity"] == 1.0
     assert "fte_capacity" not in loaded
-
-    client.put("/api/v1/people/legacy", json=_payload(), headers=org_headers)
-
-    stored = json.loads((tmp_path / "people.json").read_text())
-    assert "fte_capacity" not in stored[0]
-    assert "base_capacity" not in stored[0]
