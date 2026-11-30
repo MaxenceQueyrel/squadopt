@@ -17,7 +17,7 @@ CatalogRow = business.Skill | business.JobRole | business.Tag
 class CatalogRepository(Generic[T]):
     """Reads and writes one organization-scoped catalog (skills, roles or tags).
 
-    Keeps `FileRepository`'s interface, on the request's session. Every write
+    Works on the request's session. Every write
     flushes, so a constraint violation raises `IntegrityError` at the call site,
     where the handler maps it to an HTTP error. Nothing is committed here: the
     `Transaction` dependency commits once the handler returns.

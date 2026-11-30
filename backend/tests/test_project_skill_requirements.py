@@ -1,7 +1,6 @@
 import pytest
 
-from api.models.project import Project
-from tests.conftest import ONE_FTE_NEED, PHASE_DATES, one_phase
+from tests.conftest import PHASE_DATES, one_phase
 
 
 PYTHON = {"id": "python", "min_level": 3, "fte": 1.6}
@@ -159,56 +158,3 @@ def test_update_without_skill_requirement_is_rejected(client, org_headers):
     assert response.status_code == 422
     stored = client.get(f"/api/v1/projects/{project['id']}", headers=org_headers)
     assert stored.json()["phases"][0]["skill_requirements"][0]["id"] == "python"
-
-
-def test_legacy_stored_project_loads_as_one_phase_per_date_range():
-    need = {**ONE_FTE_NEED, "description": "", "max_people": 1}
-    january = {"start": "2026-01-05", "end": "2026-01-30"}
-    march = {"start": "2026-03-02", "end": "2026-03-27"}
-    may = {"start": "2026-05-04", "end": "2026-05-29"}
-    legacy = [
-        {
-            "id": "dated",
-            "organization_id": "org",
-            "name": "Dated",
-            "skill_requirements": [need],
-            "date_ranges": [january, march, may],
-            "phases": [],
-        },
-        {
-            "id": "undated",
-            "organization_id": "org",
-            "name": "Undated",
-            "skill_requirements": [need],
-            "date_ranges": [],
-            "phases": [],
-        },
-        {
-            "id": "phased",
-            "organization_id": "org",
-            "name": "Phased",
-            "skill_requirements": [],
-            "date_ranges": [january],
-            "phases": [{"id": "build", "skill_requirements": [need]}],
-        },
-    ]
-    projects = {p.id: p for p in map(Project.model_validate, legacy)}
-
-    assert [
-        (
-            phase.id,
-            phase.date_range.model_dump(mode="json") if phase.date_range else None,
-        )
-        for phase in projects["dated"].phases
-    ] == [("main", january), ("main-2", march), ("main-3", may)]
-    assert all(
-        phase.skill_requirements[0].id == "general"
-        for phase in projects["dated"].phases
-    )
-    assert [(p.id, p.date_range) for p in projects["undated"].phases] == [
-        ("main", None)
-    ]
-    assert [p.id for p in projects["phased"].phases] == ["build"]
-    saved = projects["dated"].model_dump(exclude={"id", "organization_id"})
-    assert "skill_requirements" not in saved
-    assert "date_ranges" not in saved

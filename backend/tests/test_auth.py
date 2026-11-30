@@ -2,6 +2,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from api.db.models import User
 from api.db.session import SessionLocal
 
@@ -208,9 +210,7 @@ def test_users_list_requires_manager_role(client):
         "/api/v1/auth/login",
         json={"email": "admin@example.com", "password": "hunter2pass"},
     )
-    admin_headers = {
-        "Authorization": f"Bearer {admin_login.json()['access_token']}"
-    }
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
 
     # Every account starts as a manager; strip alice's role to exercise the
     # 403 path for an account that holds no roles at all.
@@ -225,9 +225,7 @@ def test_users_list_requires_manager_role(client):
         "/api/v1/auth/login",
         json={"email": "alice@example.com", "password": "anotherpass1"},
     )
-    alice_headers = {
-        "Authorization": f"Bearer {alice_login.json()['access_token']}"
-    }
+    alice_headers = {"Authorization": f"Bearer {alice_login.json()['access_token']}"}
 
     response = client.get("/api/v1/auth/users", headers=alice_headers)
 
@@ -249,7 +247,8 @@ def test_manager_can_list_users_and_grant_roles(client):
     list_response = client.get("/api/v1/auth/users", headers=headers)
     assert list_response.status_code == 200
     emails = {user["email"] for user in list_response.json()}
-    assert emails == {"manager@example.com", "bob@example.com"}
+    # The list also holds any user committed outside this test's transaction.
+    assert {"manager@example.com", "bob@example.com"} <= emails
 
     revoke_response = client.post(
         f"/api/v1/auth/users/{bob['id']}/roles",
@@ -278,6 +277,7 @@ def test_manager_can_list_users_and_grant_roles(client):
     assert manager["email"] == "manager@example.com"
 
 
+@pytest.mark.commits
 def test_bootstrap_manager_script_promotes_registered_user(client):
     _register(client, email="first-admin@example.com")
 

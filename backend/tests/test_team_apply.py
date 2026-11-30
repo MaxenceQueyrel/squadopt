@@ -7,7 +7,6 @@ from tests.conftest import (
     register_and_login,
     seed_person,
     seed_project,
-    seed_team,
 )
 
 
@@ -93,48 +92,6 @@ def test_phased_team_creates_one_assignment_per_member_with_phase_dates(
         assert assignment["start"] == "2026-02-01"
         assert assignment["end"] == "2026-03-31"
     assert len(_list_assignments(client, org_headers)) == 2
-
-
-def test_legacy_team_applies_to_the_main_phase_of_its_migrated_project(
-    client, org_headers
-):
-    organization_id = org_headers["X-Organization-Id"]
-    legacy_project = {
-        "name": "Legacy",
-        "skill_requirements": [ONE_FTE_NEED],
-        "date_ranges": [
-            {"start": "2026-01-01", "end": "2026-01-31"},
-            {"start": "2026-03-01", "end": "2026-03-31"},
-        ],
-        "phases": [],
-    }
-    legacy_team = {
-        "project_id": "legacy-project",
-        "members": [{"person_id": "alice", "fte_allocation": 0.6, "phase_id": None}],
-        "coverage": [
-            {
-                "phase_id": None,
-                "required_fte": 1.0,
-                "staffed_fte": 0.6,
-                "available_fte": 1.0,
-                "fte_met": False,
-                "skills": [],
-            }
-        ],
-    }
-    # The JSON import stores legacy records through the API models, which migrate them.
-    seed_project(organization_id, "legacy-project", **legacy_project)
-    seed_team(organization_id, "legacy-team", **legacy_team)
-
-    team = client.get("/api/v1/teams/legacy-team", headers=org_headers).json()
-    response = _apply(client, org_headers, "legacy-team")
-
-    assert [m["phase_id"] for m in team["members"]] == ["main"]
-    assert [c["phase_id"] for c in team["coverage"]] == ["main"]
-    assert response.status_code == 201
-    assert [
-        (a["person_id"], a["phase_id"], a["start"], a["end"]) for a in response.json()
-    ] == [("alice", "main", "2026-01-01", "2026-01-31")]
 
 
 def test_stored_phase_without_date_range_returns_400_and_writes_nothing(

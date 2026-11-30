@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Self
 
 from pydantic import model_validator
@@ -8,7 +7,6 @@ DEFAULT_JWT_SECRET = "change-me"
 
 
 class Settings(BaseSettings):
-    data_dir: Path = Path("data")
     cors_origins: str = "http://localhost:3000"
     debug: bool = False
     database_url: str = (

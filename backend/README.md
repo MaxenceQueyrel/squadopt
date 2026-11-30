@@ -49,7 +49,6 @@ Set in the repo-root `.env` (copy from `.env.example`):
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DATA_DIR` | `./backend/data` | Directory of the legacy JSON data files, read only by `scripts/import_json_data.py` |
 | `DEBUG` | `false` | Enable debug mode (`.env.example` sets `true` for local development) |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated allowed origins |
 | `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@localhost:5432/team_manager` | Postgres connection string — auth and business data, see [Database (auth schema)](#database-auth-schema) |
@@ -79,8 +78,7 @@ backend/
 │   │   ├── person_repository.py      People and their skill/tag/affinity links
 │   │   ├── project_repository.py     Projects, phases, requirements, excluded tags
 │   │   ├── assignment_repository.py  Assignments and the per-organization lock
-│   │   ├── team_repository.py        Saved teams
-│   │   └── file_repository.py        Legacy JSON file-backed repository (unused by routes)
+│   │   └── team_repository.py        Saved teams
 │   ├── v1/                 API v1 routers
 │   │   ├── router.py       Aggregates all v1 routes under /api/v1
 │   │   ├── auth.py         Register/login/refresh/logout/me + user management
@@ -92,13 +90,12 @@ backend/
 │   │   ├── teams.py
 │   │   └── optimization.py
 │   └── utils/
-├── data/                   Legacy JSON data files, the source of scripts/import_json_data.py
 ├── alembic/                Migrations for the auth schema (Postgres)
 │   └── versions/
 ├── scripts/
 │   ├── bootstrap_manager.py  One-off CLI to promote the first manager account
 │   ├── create_test_db.py     Creates the test database (used by make test-api)
-│   └── import_json_data.py   One-off copy of data/*.json into the business tables
+│   └── import_json_data.py   One-off copy of the legacy JSON data files into the business tables
 └── tests/
 ```
 
@@ -144,6 +141,8 @@ uv run pytest tests/ -v
 
 The tests use their own `team_manager_test` database, never the dev `team_manager` one. `tests/conftest.py` defaults `DATABASE_URL` to it and aborts if `DATABASE_URL` names any other database.
 
+Each test runs in one transaction that is rolled back at teardown: every session the app or the test opens joins it through a savepoint, so handlers still commit and roll back as usual. Tests marked `@pytest.mark.commits` (concurrent requests, scripts run as a subprocess) commit for real and delete the users and organizations they created at teardown. Either way the suite leaves no rows behind.
+
 ---
 
 ## Linting
@@ -160,7 +159,7 @@ uv run ruff check backend/src
 
 ## Data layer
 
-All business data is in Postgres (`api.db.business`). Each entity group has a repository in `src/api/repositories/` that keeps the `list/get/create/update/delete` interface of the legacy `FileRepository` and maps between the API's Pydantic models and the rows:
+All business data is in Postgres (`api.db.business`). Each entity group has a repository in `src/api/repositories/` that has a `list/get/create/update/delete` interface and maps between the API's Pydantic models and the rows:
 
 - `CatalogRepository`: the skills, roles and tags catalogs (`skills`, `job_roles`, `tags`).
 - `PersonRepository`: `people`, with `person_skills`, `person_tags` and `person_affinities` link rows and JSONB value objects (vacations, availability windows, preferences, growth targets).
@@ -250,22 +249,20 @@ docker compose -f infra/docker-compose.yml exec backend uv run --no-dev python s
 
 ### Importing the JSON data into Postgres
 
-`scripts/import_json_data.py` copies the business data in `DATA_DIR/*.json` into the Postgres tables, in one transaction. It reads the files through the API models, so legacy shapes land converted, and it never changes the files. Rows that already exist are skipped, so it is safe to run again.
+Business data used to be stored as JSON files (`<entity>.json`, by default in `backend/data/`). `scripts/import_json_data.py` copies the files of the directory given as `--json-dir` into the Postgres tables, in one transaction. Records in a shape older than phases (a project with top-level `skill_requirements`/`date_ranges`, an assignment without `phase_id`, a team whose members or coverage have no `phase_id`) are converted on the way in; the API models no longer accept them. The script never changes the files. Rows that already exist are skipped, so it is safe to run again.
 
 ```bash
 cd backend
-uv run python scripts/import_json_data.py --dry-run            # validate and print the report only
-uv run python scripts/import_json_data.py --entities skills,roles,tags
-uv run python scripts/import_json_data.py                      # every group, in foreign-key order
+uv run python scripts/import_json_data.py --json-dir data --dry-run   # validate and print the report only
+uv run python scripts/import_json_data.py --json-dir data --entities skills,roles,tags
+uv run python scripts/import_json_data.py --json-dir data             # every group, in foreign-key order
 ```
 
-**Cutover.** The API reads skills, roles and tags from Postgres only, so on deploying this version run `alembic upgrade head` (the production entrypoint does it) and then `uv run python scripts/import_json_data.py --entities skills,roles,tags`. Until then the catalogs look empty. The JSON files for them are no longer read or written.
-
-**Cutover (people, projects, assignments, teams).** The API now reads and writes every entity group in Postgres only. On deploying this version, after the catalogs above are imported, run `uv run python scripts/import_json_data.py --entities people,projects,assignments,teams` (try it with `--dry-run` first). Until then people, projects, assignments and teams look empty. No route reads or writes `DATA_DIR/*.json` any more; keep the files until the import report has been checked.
+**Cutover.** The API reads and writes every entity group in Postgres only and never reads the JSON files. On deploying this version, run `alembic upgrade head` (the production entrypoint does it) and then the import (try it with `--dry-run` first). Until then every organization looks empty. Keep the files until the import report has been checked.
 
 Entity groups are `skills`, `roles`, `tags`, `people`, `projects`, `assignments`, `teams`. Import them in that order, across runs too, since references are checked against what is already in the database. The report lists every record it drops (organization gone, invalid record, missing role/skill/person/project/phase), every reference it drops from a kept record (manager, affinity, tag), skills it adds to the catalog because a phase requires them, and assignments imported with `end` before `start`.
 
-In the production stack: `docker compose -f infra/docker-compose.yml exec backend uv run --no-dev python scripts/import_json_data.py --dry-run`.
+In the production stack the container no longer mounts the JSON files: copy them in first, e.g. `docker compose -f infra/docker-compose.yml cp ./json-backup backend:/tmp/json`, then `docker compose -f infra/docker-compose.yml exec backend uv run --no-dev python scripts/import_json_data.py --json-dir /tmp/json --dry-run`.
 
 ---
 

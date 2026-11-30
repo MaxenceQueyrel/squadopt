@@ -5,7 +5,9 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from api.models.project import Project, ProjectCreate, legacy_phases
+from api.models.project import Project, ProjectCreate
+
+LEGACY_PHASE_ID = "main"
 
 _JSON_FIELDS = (
     "phases",
@@ -20,6 +22,40 @@ FIELDNAMES = (
     "completed_at",
     *_JSON_FIELDS,
 )
+
+
+def legacy_phases(
+    skill_requirements: list[dict[str, Any]], date_ranges: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Converts a pre-phases project's top-level staffing needs into phases.
+
+    Each date range becomes one phase with the same skill requirements, with
+    ids `main`, `main-2`, `main-3`, ... in range order. A project without date
+    ranges becomes a single undated `main` phase.
+
+    Args:
+        skill_requirements: The legacy top-level skill requirements, as JSON.
+        date_ranges: The legacy top-level date ranges, as JSON.
+
+    Returns:
+        The phases, as JSON, ready for `ProjectPhase` validation.
+    """
+    if not date_ranges:
+        return [
+            {
+                "id": LEGACY_PHASE_ID,
+                "skill_requirements": skill_requirements,
+                "date_range": None,
+            }
+        ]
+    return [
+        {
+            "id": LEGACY_PHASE_ID if index == 1 else f"{LEGACY_PHASE_ID}-{index}",
+            "skill_requirements": skill_requirements,
+            "date_range": date_range,
+        }
+        for index, date_range in enumerate(date_ranges, start=1)
+    ]
 
 
 class ProjectCsvRowError(ValueError):

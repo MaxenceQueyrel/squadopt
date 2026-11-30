@@ -23,9 +23,7 @@ services:
     volumes:
       - ../optimizer:/app/optimizer
       - ../backend:/app/backend
-      - ../backend/data:/app/backend/data
     environment:
-      - DATA_DIR=/app/backend/data
       - CORS_ORIGINS=http://localhost:3000
       - DEBUG=true
       - DATABASE_URL=postgresql+psycopg://team_manager:team_manager@postgres:5432/team_manager

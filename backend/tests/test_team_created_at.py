@@ -58,19 +58,19 @@ def test_create_team_ignores_client_supplied_created_at(client, org_headers):
     assert not response.json()["created_at"].startswith("2000-01-01")
 
 
-def test_legacy_team_without_created_at_loads(client, org_headers):
+def test_stored_team_without_created_at_loads(client, org_headers):
     organization_id = org_headers["X-Organization-Id"]
     seed_project(organization_id, "some-project")
-    legacy = {
+    stored = {
         "project_id": "some-project",
         "members": [],
         "is_optimized": True,
         "optimization_score": 1.0,
         "optimization_max_score": 1.0,
     }
-    seed_team(organization_id, "legacy-team", **legacy)
+    seed_team(organization_id, "stored-team", **stored)
 
-    response = client.get("/api/v1/teams/legacy-team", headers=org_headers)
+    response = client.get("/api/v1/teams/stored-team", headers=org_headers)
 
     assert response.status_code == 200
     assert response.json()["created_at"] is None
