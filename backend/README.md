@@ -50,10 +50,10 @@ Set in the repo-root `.env` (copy from `.env.example`):
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DATA_DIR` | `./backend/data` | Directory for JSON data files |
-| `DEBUG` | `false` | Enable debug logging |
+| `DEBUG` | `false` | Enable debug mode (`.env.example` sets `true` for local development) |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated allowed origins |
 | `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@localhost:5432/team_manager` | Postgres connection string — auth data only, see [Database (auth schema)](#database-auth-schema) |
-| `JWT_SECRET` | `change-me` | Signing secret for access/refresh tokens |
+| `JWT_SECRET` | `change-me` | Signing secret for access/refresh tokens. The backend refuses to start with the default unless `DEBUG=true` |
 | `JWT_ACCESS_TTL_MINUTES` | `15` | Access token lifetime |
 | `REFRESH_TTL_DAYS` | `30` | Refresh token lifetime |
 
@@ -219,3 +219,35 @@ uv run python scripts/bootstrap_manager.py <email>
 ```
 
 Every promotion after that can go through the API.
+
+In the production stack, run it inside the backend container:
+
+```bash
+docker compose -f infra/docker-compose.yml exec backend uv run --no-dev python scripts/bootstrap_manager.py <email>
+```
+
+---
+
+## Production database
+
+The production stack (`make prod`, see [infra/README.md](../infra/README.md#production-stack)) runs Postgres as the `postgres` service with its data on the `postgres_data` volume. Secrets come from `infra/.env.prod` (copy `infra/.env.prod.example`). The backend image's entrypoint (`scripts/docker-entrypoint.sh`) runs `alembic upgrade head` once before uvicorn starts its workers, so a fresh volume is migrated on first start.
+
+### Backups
+
+Run from the repo root while the production stack is up:
+
+```bash
+# Write backups/team_manager-<YYYYmmdd-HHMMSS>.dump (pg_dump custom format)
+make backup-db
+
+# Replace the database with a dump. Stops the backend during the restore.
+make restore-db FILE=backups/team_manager-20260101-030000.dump
+```
+
+`restore-db` drops and recreates every object in the dump, so it works on an empty database as well as on a populated one. On a new machine, start Postgres first (`docker compose -f infra/docker-compose.yml up -d postgres`), restore, then `make prod`.
+
+`backups/` is git-ignored and lives on the same machine as the database: copy the dumps elsewhere to survive losing the host. For a daily backup at 03:00, add this line to the crontab (`crontab -e`) of a user that can run `docker`:
+
+```cron
+0 3 * * * cd /path/to/squadopt && make backup-db >> backups/backup.log 2>&1
+```
