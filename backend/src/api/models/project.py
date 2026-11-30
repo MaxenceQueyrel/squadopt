@@ -122,3 +122,10 @@ class ProjectCreate(ProjectBase):
             if phase.date_range is None:
                 raise ValueError(f"Phase '{phase.id}' needs a date range")
         return self
+
+    @model_validator(mode="after")
+    def _check_unique_excluded_tags(self) -> Self:
+        for tag_id in self.excluded_tags:
+            if self.excluded_tags.count(tag_id) > 1:
+                raise ValueError(f"Excluded tag '{tag_id}' is listed more than once")
+        return self

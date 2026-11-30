@@ -1,25 +1,8 @@
 from datetime import date
 
-import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
-from api.models.assignment import Assignment
-from api.models.person import Person
-from api.repositories.file_repository import FileRepository
-from api.v1 import assignments as assignments_module
-from api.v1 import people as people_module
 from optimizer.models import AvailabilityWindow, Seniority
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(people_module, "repo", FileRepository("people", Person))
-    monkeypatch.setattr(
-        assignments_module, "repo", FileRepository("assignments", Assignment)
-    )
-    return TestClient(app)
+from tests.conftest import seed_project
 
 
 def _create_person(client, headers, **overrides):
@@ -124,6 +107,7 @@ def test_end_before_start_returns_400(client, org_headers):
 
 def test_assignment_reduces_computed_availability(client, org_headers):
     person = _create_person(client, org_headers)
+    seed_project(org_headers["X-Organization-Id"], "project-1")
     assignment_response = client.post(
         "/api/v1/assignments/",
         json={
@@ -159,6 +143,7 @@ def test_availability_window_overrides_assignment_reduction(client, org_headers)
         start=date(2026, 1, 1), end=date(2026, 1, 5), ratio=0.0
     ).model_dump(mode="json")
     person = _create_person(client, org_headers, availability_windows=[window])
+    seed_project(org_headers["X-Organization-Id"], "project-1")
     client.post(
         "/api/v1/assignments/",
         json={

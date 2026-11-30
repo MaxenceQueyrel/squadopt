@@ -1,21 +1,24 @@
-import json
-
 import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
 from api.models.assignment import Assignment
-from api.repositories.file_repository import FileRepository
-from api.v1 import assignments as assignments_module
+from tests.conftest import PHASE_DATES, ONE_FTE_NEED, seed_person, seed_project
 
 
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(
-        assignments_module, "repo", FileRepository("assignments", Assignment)
-    )
-    return TestClient(app)
+@pytest.fixture(autouse=True)
+def _seed(org_headers):
+    organization_id = org_headers["X-Organization-Id"]
+    for person_id in ("person-1", "person-2"):
+        seed_person(organization_id, person_id)
+    phases = [
+        {
+            "id": phase_id,
+            "skill_requirements": [ONE_FTE_NEED],
+            "date_range": PHASE_DATES,
+        }
+        for phase_id in ("main", "phase-1")
+    ]
+    for project_id in ("project-1", "project-2"):
+        seed_project(organization_id, project_id, phases=phases)
 
 
 def _create_assignment(client, headers, **overrides):
@@ -333,12 +336,10 @@ def test_create_assignment_without_phase_id_is_rejected(client, org_headers):
     assert response.status_code == 422
 
 
-def test_legacy_assignment_without_phase_id_loads_in_the_main_phase(
-    client, org_headers, tmp_path
-):
+def test_legacy_assignment_without_phase_id_loads_in_the_main_phase():
     legacy = {
         "id": "legacy-assignment",
-        "organization_id": org_headers["X-Organization-Id"],
+        "organization_id": "org",
         "person_id": "person-1",
         "project_id": "project-1",
         "ratio": 1.0,
@@ -346,9 +347,22 @@ def test_legacy_assignment_without_phase_id_loads_in_the_main_phase(
         "end": "2026-01-31",
         "phase_id": None,
     }
-    (tmp_path / "assignments.json").write_text(json.dumps([legacy]))
 
-    response = client.get("/api/v1/assignments/legacy-assignment", headers=org_headers)
+    assert Assignment.model_validate(legacy).phase_id == "main"
 
-    assert response.status_code == 200
-    assert response.json()["phase_id"] == "main"
+
+@pytest.mark.parametrize(
+    ("overrides", "detail"),
+    [
+        ({"person_id": "ghost"}, "Unknown person: ghost"),
+        ({"project_id": "ghost"}, "Unknown project: ghost"),
+        ({"phase_id": "ghost"}, "Project 'project-1' has no phase 'ghost'"),
+    ],
+)
+def test_create_assignment_with_an_unknown_reference_returns_400(
+    client, org_headers, overrides, detail
+):
+    response = _create_assignment(client, org_headers, **overrides)
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": detail}

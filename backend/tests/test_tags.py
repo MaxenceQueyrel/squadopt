@@ -1,19 +1,7 @@
 import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
-from api.models.person import Person
-from api.repositories.file_repository import FileRepository
-from api.v1 import people as people_module
 from optimizer.models import Seniority
 from tests.conftest import create_org
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(people_module, "repo", FileRepository("people", Person))
-    return TestClient(app)
 
 
 @pytest.fixture

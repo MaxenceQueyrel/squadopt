@@ -3,8 +3,6 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.core.deps import require_org_member, require_permission
-from api.models.assignment import Assignment
-from api.models.person import Person
 from api.models.project import Project
 from api.models.team import (
     BatchInfeasibilityDetail,
@@ -14,12 +12,15 @@ from api.models.team import (
     OptimizationRequest,
     OptimizationResponse,
     StartCandidateProposal,
-    Team,
     TeamProposal,
 )
-
-from api.repositories.file_repository import FileRepository
-
+from api.repositories.assignment_repository import (
+    AssignmentRepository,
+    get_assignment_repo,
+)
+from api.repositories.person_repository import PersonRepository, get_person_repo
+from api.repositories.project_repository import ProjectRepository, get_project_repo
+from api.repositories.team_repository import TeamRepository, get_team_repo
 from optimizer.adapters.pulp_solver import PuLPTeamAssignmentSolver
 from optimizer.domain.solver import (
     AssignmentSolverPort,
@@ -55,15 +56,13 @@ def _proposal(result: AssignmentResult) -> TeamProposal:
     dependencies=[Depends(require_permission("optimization:run"))],
 )
 def solve_assignment(
-    request: OptimizationRequest, organization_id: str = Depends(require_org_member)
+    request: OptimizationRequest,
+    organization_id: str = Depends(require_org_member),
+    projects_repo: ProjectRepository = Depends(get_project_repo),
+    people_repo: PersonRepository = Depends(get_person_repo),
+    teams_repo: TeamRepository = Depends(get_team_repo),
+    assignments_repo: AssignmentRepository = Depends(get_assignment_repo),
 ):
-    projects_repo: FileRepository[Project] = FileRepository("projects", Project)
-    people_repo: FileRepository[Person] = FileRepository("people", Person)
-    teams_repo: FileRepository[Team] = FileRepository("teams", Team)
-    assignments_repo: FileRepository[Assignment] = FileRepository(
-        "assignments", Assignment
-    )
-
     project = projects_repo.get(request.project_id, organization_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -155,6 +154,10 @@ def solve_assignment(
 def solve_batch(
     request: BatchOptimizationRequest,
     organization_id: str = Depends(require_org_member),
+    projects_repo: ProjectRepository = Depends(get_project_repo),
+    people_repo: PersonRepository = Depends(get_person_repo),
+    teams_repo: TeamRepository = Depends(get_team_repo),
+    assignments_repo: AssignmentRepository = Depends(get_assignment_repo),
 ):
     """Finds the best teams for several projects jointly and saves one per project.
 
@@ -166,6 +169,10 @@ def solve_batch(
     Args:
         request: The projects to staff and the weights.
         organization_id: The active organization.
+        projects_repo: The projects.
+        people_repo: The people.
+        teams_repo: The saved teams.
+        assignments_repo: The assignments.
 
     Returns:
         The saved teams, one per project in request order, and the projects
@@ -176,13 +183,6 @@ def solve_batch(
             completed; 409 with a BatchInfeasibilityDetail if no set of teams
             is feasible.
     """
-    projects_repo: FileRepository[Project] = FileRepository("projects", Project)
-    people_repo: FileRepository[Person] = FileRepository("people", Person)
-    teams_repo: FileRepository[Team] = FileRepository("teams", Team)
-    assignments_repo: FileRepository[Assignment] = FileRepository(
-        "assignments", Assignment
-    )
-
     projects: list[Project] = []
     for project_id in request.project_ids:
         project = projects_repo.get(project_id, organization_id)

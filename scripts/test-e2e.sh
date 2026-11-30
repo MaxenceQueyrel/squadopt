@@ -3,7 +3,8 @@
 # run alongside the dev app (make run-backend / make run-frontend) without
 # sharing any state with it:
 #   - a throwaway tmpfs Postgres on :5433 (infra/docker-compose.e2e.yml)
-#   - a backend on :8001, backed by a scratch copy of backend/data
+#   - a backend on :8001, its business data in that Postgres (DATA_DIR points
+#     at an empty scratch dir: no route reads the JSON files any more)
 #   - a frontend dev server on :3001, started by Playwright's webServer
 #     (see frontend/playwright.config.ts)
 #
@@ -41,8 +42,6 @@ cleanup() {
   rm -rf "$E2E_DATA_DIR"
 }
 trap cleanup EXIT
-
-cp "$ROOT_DIR"/backend/data/*.json "$E2E_DATA_DIR"/
 
 "${COMPOSE[@]}" up -d --wait
 

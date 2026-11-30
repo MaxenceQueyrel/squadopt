@@ -1,4 +1,6 @@
-from pydantic import BaseModel, Field, computed_field
+from typing import Self
+
+from pydantic import BaseModel, Field, computed_field, model_validator
 from optimizer.availability import base_availability_ratio
 from optimizer.models import (
     AvailabilityWindow,
@@ -53,4 +55,13 @@ class Person(PersonBase):
 
 
 class PersonCreate(PersonBase):
-    pass
+    @model_validator(mode="after")
+    def _check_unique_references(self) -> Self:
+        skill_ids = [skill.id for skill in self.skills]
+        for skill_id in skill_ids:
+            if skill_ids.count(skill_id) > 1:
+                raise ValueError(f"Skill '{skill_id}' is listed more than once")
+        for tag_id in self.tags:
+            if self.tags.count(tag_id) > 1:
+                raise ValueError(f"Tag '{tag_id}' is listed more than once")
+        return self
