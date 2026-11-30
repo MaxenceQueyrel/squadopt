@@ -183,8 +183,6 @@ Deletes follow the foreign keys:
 | Tag | Removed from people and project exclusions. |
 | Organization | All of its business data, in one transaction. |
 
-Auth data (users, roles, permissions, refresh tokens) lives in Postgres instead — see below.
-
 ---
 
 ## Database
