@@ -1,4 +1,4 @@
-.PHONY: dev prod down down-prod logs build infra down-infra \
+.PHONY: dev prod down down-prod logs build infra down-infra backup-db restore-db \
         sync install-backend install-frontend hooks-install \
         run-backend run-frontend \
         test test-optimizer test-api test-e2e test-e2e-headed test-e2e-ui \
@@ -39,6 +39,23 @@ infra:            ## Start only infrastructure (postgres) for local backend/fron
 down-infra:       ## Stop and remove infrastructure containers
 	$(COMPOSE) $(DEV_FILE) down postgres
 
+# ── Production database backups ──────────────────────────────────────────────
+
+# Dumps to a .part file first, so a failed pg_dump never leaves a truncated
+# file that looks like a valid backup.
+backup-db:        ## Dump the production database to backups/<timestamp>.dump
+	@mkdir -p backups
+	@f=backups/team_manager-$$(date +%Y%m%d-%H%M%S).dump; \
+	  $(COMPOSE) $(PROD_FILE) exec -T postgres pg_dump -U team_manager -Fc team_manager > $$f.part && \
+	  mv $$f.part $$f && echo "Wrote $$f"
+
+restore-db:       ## Replace the production database with a dump: make restore-db FILE=backups/<file>.dump
+	@test -f "$(FILE)" || { echo "Usage: make restore-db FILE=backups/<file>.dump"; exit 1; }
+	$(COMPOSE) $(PROD_FILE) stop backend
+	$(COMPOSE) $(PROD_FILE) exec -T postgres pg_restore -U team_manager -d team_manager \
+	  --clean --if-exists --no-owner --single-transaction < $(FILE)
+	$(COMPOSE) $(PROD_FILE) start backend
+
 # ── Local development (without Docker) ───────────────────────────────────────
 
 sync:             ## Sync Python workspace dependencies from lockfile (incl. dev)
@@ -68,7 +85,7 @@ test-optimizer:   ## Run optimizer unit tests
 	cd optimizer && uv run pytest tests/ -v
 
 test-api:         ## Run backend API tests on an isolated team_manager_test DB (created and migrated first)
-	cd backend && export DATABASE_URL=$(TEST_DATABASE_URL) && \
+	cd backend && export DATABASE_URL=$(TEST_DATABASE_URL) JWT_SECRET=test-secret && \
 	  uv run python scripts/create_test_db.py && \
 	  uv run alembic upgrade head && \
 	  uv run pytest tests/ -v

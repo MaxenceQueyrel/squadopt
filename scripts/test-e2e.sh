@@ -49,6 +49,7 @@ cp "$ROOT_DIR"/backend/data/*.json "$E2E_DATA_DIR"/
 export DATABASE_URL="postgresql+psycopg://team_manager:team_manager@localhost:5433/team_manager"
 export DATA_DIR="$E2E_DATA_DIR"
 export CORS_ORIGINS="http://localhost:3001"
+export JWT_SECRET="e2e-secret"
 
 cd "$ROOT_DIR/backend"
 uv run alembic upgrade head

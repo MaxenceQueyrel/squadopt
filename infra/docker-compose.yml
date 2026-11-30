@@ -1,3 +1,9 @@
+# Production stack. Secrets come from infra/.env.prod (not committed); copy
+# infra/.env.prod.example to create it.
+# Its own project name, so its containers and postgres_data volume never
+# collide with the dev stack's (which defaults to the "infra" project).
+name: squadopt
+
 services:
   frontend:
     build:
@@ -18,9 +24,30 @@ services:
       - "8000:8000"
     volumes:
       - backend_data:/app/backend/data
+    env_file: .env.prod            # DATABASE_URL, JWT_SECRET
     environment:
       - DATA_DIR=/app/backend/data
       - CORS_ORIGINS=http://localhost
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    env_file: .env.prod            # POSTGRES_PASSWORD
+    environment:
+      - POSTGRES_USER=team_manager
+      - POSTGRES_DB=team_manager
+    healthcheck:
+      # Over TCP: during first-run init the image serves a temporary server on
+      # the unix socket only, which a socket check would report as ready.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U team_manager"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
 volumes:
   backend_data:
+  postgres_data:

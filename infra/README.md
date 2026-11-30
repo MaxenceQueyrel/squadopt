@@ -10,6 +10,7 @@ Docker Compose configurations for local development and production deployment.
 infra/
 ├── docker-compose.dev.yml   Hot-reload development stack
 ├── docker-compose.yml       Production stack
+├── .env.prod.example        Production secrets template (copy to .env.prod, git-ignored)
 ├── docker/nginx/
 │   └── nginx.conf           Reverse-proxy config (production)
 ├── k8s/                     Kubernetes manifests (future)
@@ -61,7 +62,13 @@ make logs
 
 ## Production stack
 
-Builds optimised images and serves the frontend through nginx.
+Builds optimised images and serves the frontend through nginx. It runs as its own compose project (`squadopt`), so its containers and volumes never mix with the dev stack's.
+
+Create the secrets file first (git-ignored) and replace every value in it:
+
+```bash
+cp infra/.env.prod.example infra/.env.prod
+```
 
 ```bash
 # Build images only
@@ -82,29 +89,34 @@ make down-prod
 | Frontend (served by nginx) | <http://localhost:80> |
 | Backend | <http://localhost:8000> |
 
+### How it works
+
+- **postgres** has no published port, persists to the `postgres_data` volume and is reachable only by the backend. Its healthcheck gates the backend's start.
+- **backend** runs `alembic upgrade head` once in its entrypoint, then starts uvicorn with 2 workers. It refuses to start while `JWT_SECRET` is the default `change-me`.
+- `make backup-db` / `make restore-db FILE=…` dump and restore the database — see [backend/README.md](../backend/README.md#backups).
+
 ### Volumes
 
-`backend_data` is a named Docker volume that persists `backend/data/` (the JSON flat-file database) across container restarts.
+- `postgres_data` holds the Postgres database.
+- `backend_data` persists `backend/data/` (the JSON flat-file database) across container restarts.
 
 ---
 
 ## Environment variables
 
-All variables are read from the `.env` file at the repo root. Copy `.env.example` and adjust before starting:
-
-```bash
-cp .env.example .env
-```
+Local development reads the `.env` file at the repo root (copy `.env.example`). The production stack reads its secrets — `POSTGRES_PASSWORD`, `DATABASE_URL`, `JWT_SECRET` — from `infra/.env.prod` (copy `infra/.env.prod.example`); the other values are set in `docker-compose.yml`.
 
 | Variable | Dev default | Prod default | Description |
 |----------|------------|-------------|-------------|
 | `DATA_DIR` | `/app/backend/data` | `/app/backend/data` | Data directory inside the container |
 | `DEBUG` | `true` | _(unset / false)_ | Enable debug mode |
 | `CORS_ORIGINS` | `http://localhost:3000` | `http://localhost` | Allowed CORS origins |
-| `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@postgres:5432/team_manager` | _(not yet wired — dev only)_ | Postgres connection string, auth data only |
+| `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@postgres:5432/team_manager` | _(required, `infra/.env.prod`)_ | Postgres connection string |
+| `JWT_SECRET` | `change-me` | _(required, `infra/.env.prod`)_ | Token signing secret; the default is refused unless `DEBUG=true` |
+| `POSTGRES_PASSWORD` | `team_manager` | _(required, `infra/.env.prod`)_ | Password of the `team_manager` Postgres role |
 | `VITE_API_URL` | `http://localhost:8000` | _(baked into image at build time)_ | Backend URL used by the browser |
 
-Postgres itself (`POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB`) is configured directly in `docker-compose.dev.yml`, not via the repo-root `.env` — it's dev-only infra, not yet part of the production stack.
+In the dev stack, Postgres itself (`POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB`) is configured directly in `docker-compose.dev.yml`, not via the repo-root `.env`.
 
 ---
 

@@ -13,6 +13,7 @@ frontend/blob-report/
 .env
 .env.local
 .env.*.local
+infra/.env.prod
 
 # ── Docker ────────────────────────────────────────────────────────────────────
 # (keep docker-compose files but ignore generated runtime artifacts)
@@ -20,6 +21,9 @@ frontend/blob-report/
 # ── Backend runtime data ───────────────────────────────────────────────────────
 # FileRepository-backed JSON store, mutated by app usage — not source.
 backend/data/
+
+# ── Database backups (make backup-db) ─────────────────────────────────────────
+/backups/
 
 # ── Byte-compiled / optimized / DLL files ─────────────────────────────────────
 # Byte-compiled / optimized / DLL files

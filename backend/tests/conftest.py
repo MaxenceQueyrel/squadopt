@@ -10,6 +10,9 @@ os.environ.setdefault(
     "DATABASE_URL",
     f"postgresql+psycopg://team_manager:team_manager@localhost:5432/{TEST_DATABASE}",
 )
+# Settings refuses the default JWT secret outside debug, and the tests run with
+# debug off like production.
+os.environ.setdefault("JWT_SECRET", "test-secret")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
