@@ -98,7 +98,8 @@ backend/
 │   └── versions/
 ├── scripts/
 │   ├── bootstrap_manager.py  One-off CLI to promote the first manager account
-│   └── create_test_db.py     Creates the test database (used by make test-api)
+│   ├── create_test_db.py     Creates the test database (used by make test-api)
+│   └── import_json_data.py   One-off copy of data/*.json into the business tables
 └── tests/
 ```
 
@@ -225,6 +226,21 @@ In the production stack, run it inside the backend container:
 ```bash
 docker compose -f infra/docker-compose.yml exec backend uv run --no-dev python scripts/bootstrap_manager.py <email>
 ```
+
+### Importing the JSON data into Postgres
+
+`scripts/import_json_data.py` copies the business data in `DATA_DIR/*.json` into the Postgres tables, in one transaction. It reads the files through the API models, so legacy shapes land converted, and it never changes the files. Rows that already exist are skipped, so it is safe to run again.
+
+```bash
+cd backend
+uv run python scripts/import_json_data.py --dry-run            # validate and print the report only
+uv run python scripts/import_json_data.py --entities skills,roles,tags
+uv run python scripts/import_json_data.py                      # every group, in foreign-key order
+```
+
+Entity groups are `skills`, `roles`, `tags`, `people`, `projects`, `assignments`, `teams`. Import them in that order, across runs too, since references are checked against what is already in the database. The report lists every record it drops (organization gone, invalid record, missing role/skill/person/project/phase), every reference it drops from a kept record (manager, affinity, tag), skills it adds to the catalog because a phase requires them, and assignments imported with `end` before `start`.
+
+In the production stack: `docker compose -f infra/docker-compose.yml exec backend uv run --no-dev python scripts/import_json_data.py --dry-run`.
 
 ---
 
