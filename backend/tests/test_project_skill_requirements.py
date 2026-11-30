@@ -1,20 +1,7 @@
-import json
-
 import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
 from api.models.project import Project
-from api.repositories.file_repository import FileRepository
-from api.v1 import projects as projects_module
 from tests.conftest import ONE_FTE_NEED, PHASE_DATES, one_phase
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(projects_module, "repo", FileRepository("projects", Project))
-    return TestClient(app)
 
 
 PYTHON = {"id": "python", "min_level": 3, "fte": 1.6}
@@ -174,43 +161,38 @@ def test_update_without_skill_requirement_is_rejected(client, org_headers):
     assert stored.json()["phases"][0]["skill_requirements"][0]["id"] == "python"
 
 
-def test_legacy_stored_project_loads_as_one_phase_per_date_range(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+def test_legacy_stored_project_loads_as_one_phase_per_date_range():
     need = {**ONE_FTE_NEED, "description": "", "max_people": 1}
     january = {"start": "2026-01-05", "end": "2026-01-30"}
     march = {"start": "2026-03-02", "end": "2026-03-27"}
     may = {"start": "2026-05-04", "end": "2026-05-29"}
-    legacy = json.dumps(
-        [
-            {
-                "id": "dated",
-                "organization_id": "org",
-                "name": "Dated",
-                "skill_requirements": [need],
-                "date_ranges": [january, march, may],
-                "phases": [],
-            },
-            {
-                "id": "undated",
-                "organization_id": "org",
-                "name": "Undated",
-                "skill_requirements": [need],
-                "date_ranges": [],
-                "phases": [],
-            },
-            {
-                "id": "phased",
-                "organization_id": "org",
-                "name": "Phased",
-                "skill_requirements": [],
-                "date_ranges": [january],
-                "phases": [{"id": "build", "skill_requirements": [need]}],
-            },
-        ]
-    )
-    (tmp_path / "projects.json").write_text(legacy)
-
-    projects = {p.id: p for p in FileRepository("projects", Project).list("org")}
+    legacy = [
+        {
+            "id": "dated",
+            "organization_id": "org",
+            "name": "Dated",
+            "skill_requirements": [need],
+            "date_ranges": [january, march, may],
+            "phases": [],
+        },
+        {
+            "id": "undated",
+            "organization_id": "org",
+            "name": "Undated",
+            "skill_requirements": [need],
+            "date_ranges": [],
+            "phases": [],
+        },
+        {
+            "id": "phased",
+            "organization_id": "org",
+            "name": "Phased",
+            "skill_requirements": [],
+            "date_ranges": [january],
+            "phases": [{"id": "build", "skill_requirements": [need]}],
+        },
+    ]
+    projects = {p.id: p for p in map(Project.model_validate, legacy)}
 
     assert [
         (

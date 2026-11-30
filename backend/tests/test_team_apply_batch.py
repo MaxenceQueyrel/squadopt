@@ -1,28 +1,13 @@
-import json
-
 import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
-from api.models.assignment import Assignment
-from api.models.project import Project
-from api.models.team import Team
-from api.repositories.file_repository import FileRepository
-from api.v1 import assignments as assignments_module
-from api.v1 import projects as projects_module
-from api.v1 import teams as teams_module
-from tests.conftest import ONE_FTE_NEED, create_org, one_phase, register_and_login
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(projects_module, "repo", FileRepository("projects", Project))
-    monkeypatch.setattr(teams_module, "repo", FileRepository("teams", Team))
-    monkeypatch.setattr(
-        assignments_module, "repo", FileRepository("assignments", Assignment)
-    )
-    return TestClient(app)
+from tests.conftest import (
+    ONE_FTE_NEED,
+    create_org,
+    one_phase,
+    register_and_login,
+    seed_person,
+    seed_project,
+)
 
 
 JANUARY = {"start": "2026-01-01", "end": "2026-01-31"}
@@ -34,6 +19,14 @@ PHASES = [
         "date_range": {"start": "2026-02-01", "end": "2026-03-31"},
     },
 ]
+
+
+@pytest.fixture(autouse=True)
+def _seed(org_headers):
+    organization_id = org_headers["X-Organization-Id"]
+    for person_id in ("alice", "bob", "carol"):
+        seed_person(organization_id, person_id)
+    seed_project(organization_id, "other-project")
 
 
 def _create_project(client, headers, name, **overrides) -> str:
@@ -176,14 +169,15 @@ def test_apply_batch_counts_kept_assignments_of_other_projects(client, org_heade
     assert _list_assignments(client, org_headers) == [kept]
 
 
-def test_apply_batch_with_a_dateless_team_writes_nothing(client, org_headers, tmp_path):
+def test_apply_batch_with_a_dateless_team_writes_nothing(client, org_headers):
     apollo = _create_project(client, org_headers, "Apollo")
-    gemini = _create_project(client, org_headers, "Gemini", phases=PHASES)
     # The API no longer saves undated phases, but projects stored before can have them.
-    projects_file = tmp_path / "projects.json"
-    stored = json.loads(projects_file.read_text())
-    stored[1]["phases"][1]["date_range"] = None
-    projects_file.write_text(json.dumps(stored))
+    gemini = "gemini"
+    seed_project(
+        org_headers["X-Organization-Id"],
+        gemini,
+        phases=[PHASES[0], {**PHASES[1], "date_range": None}],
+    )
     apollo_team = _create_team(
         client,
         org_headers,

@@ -1,4 +1,5 @@
 import os
+import uuid
 
 import pytest
 
@@ -23,8 +24,14 @@ from api.db.models import (  # noqa: E402
     User,
     UserRole,
 )
+from api.db.business import JobRole, Skill  # noqa: E402
 from api.db.session import SessionLocal, engine  # noqa: E402
 from api.main import app  # noqa: E402
+from api.models.person import Person  # noqa: E402
+from api.models.project import Project  # noqa: E402
+from api.repositories.person_repository import PersonRepository  # noqa: E402
+from api.repositories.project_repository import ProjectRepository  # noqa: E402
+from api.repositories.team_repository import TeamRepository  # noqa: E402
 
 # _cleanup_users deletes every user and organization, so refuse to run against
 # anything but the test database (e.g. a DATABASE_URL exported for the dev app).
@@ -127,3 +134,74 @@ def one_phase(
             "date_range": dict(date_range),
         }
     ]
+
+
+def seed_person(organization_id: str, person_id: str, **fields) -> None:
+    """Stores a person with a chosen id straight in the database.
+
+    The API generates person ids, so tests that need fixed ids seed through the
+    repository. The person's role and skills are added to the catalogs first.
+    """
+    person = Person.model_validate(
+        {
+            "name": person_id,
+            "role": "dev",
+            "seniority": "mid",
+            **fields,
+            "id": person_id,
+            "organization_id": organization_id,
+        }
+    )
+    with SessionLocal() as db:
+        _ensure_catalog_entries(db, organization_id, JobRole, [person.role])
+        _ensure_catalog_entries(
+            db, organization_id, Skill, [skill.id for skill in person.skills]
+        )
+        PersonRepository(db).create(person.model_dump(), organization_id)
+        db.commit()
+
+
+def seed_project(organization_id: str, project_id: str, **fields) -> None:
+    """Stores a project with a chosen id straight in the database.
+
+    Defaults to a single dated `main` phase. Unlike the API, it accepts what
+    `Project` loads: undated phases, legacy shapes. The phases' skills are added
+    to the catalog first.
+    """
+    project = Project.model_validate(
+        {
+            "name": project_id,
+            "phases": one_phase(),
+            **fields,
+            "id": project_id,
+            "organization_id": organization_id,
+        }
+    )
+    with SessionLocal() as db:
+        _ensure_catalog_entries(
+            db,
+            organization_id,
+            Skill,
+            [
+                requirement.id
+                for phase in project.phases
+                for requirement in phase.skill_requirements
+            ],
+        )
+        ProjectRepository(db).create(project.model_dump(), organization_id)
+        db.commit()
+
+
+def seed_team(organization_id: str, team_id: str, **fields) -> None:
+    """Stores a team with a chosen id straight in the database, as `Team` loads it."""
+    with SessionLocal() as db:
+        TeamRepository(db).create({**fields, "id": team_id}, organization_id)
+        db.commit()
+
+
+def _ensure_catalog_entries(db, organization_id, row_type, ids) -> None:
+    org = uuid.UUID(organization_id)
+    for entry_id in dict.fromkeys(ids):
+        if db.get(row_type, (org, entry_id)) is None:
+            db.add(row_type(organization_id=org, id=entry_id, description=""))
+    db.flush()

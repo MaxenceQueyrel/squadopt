@@ -49,10 +49,10 @@ Set in the repo-root `.env` (copy from `.env.example`):
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DATA_DIR` | `./backend/data` | Directory for JSON data files |
+| `DATA_DIR` | `./backend/data` | Directory of the legacy JSON data files, read only by `scripts/import_json_data.py` |
 | `DEBUG` | `false` | Enable debug mode (`.env.example` sets `true` for local development) |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated allowed origins |
-| `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@localhost:5432/team_manager` | Postgres connection string — auth data and the skills/roles/tags catalogs, see [Database (auth schema)](#database-auth-schema) |
+| `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@localhost:5432/team_manager` | Postgres connection string — auth and business data, see [Database (auth schema)](#database-auth-schema) |
 | `JWT_SECRET` | `change-me` | Signing secret for access/refresh tokens. The backend refuses to start with the default unless `DEBUG=true` |
 | `JWT_ACCESS_TTL_MINUTES` | `15` | Access token lifetime |
 | `REFRESH_TTL_DAYS` | `30` | Refresh token lifetime |
@@ -75,8 +75,12 @@ backend/
 │   ├── schemas/
 │   │   └── auth.py         Pydantic request/response models for the auth router
 │   ├── repositories/
-│   │   ├── catalog_repository.py  Skills/roles/tags on Postgres (CatalogRepository)
-│   │   └── file_repository.py  Generic JSON file-backed repository
+│   │   ├── catalog_repository.py     Skills/roles/tags on Postgres (CatalogRepository)
+│   │   ├── person_repository.py      People and their skill/tag/affinity links
+│   │   ├── project_repository.py     Projects, phases, requirements, excluded tags
+│   │   ├── assignment_repository.py  Assignments and the per-organization lock
+│   │   ├── team_repository.py        Saved teams
+│   │   └── file_repository.py        Legacy JSON file-backed repository (unused by routes)
 │   ├── v1/                 API v1 routers
 │   │   ├── router.py       Aggregates all v1 routes under /api/v1
 │   │   ├── auth.py         Register/login/refresh/logout/me + user management
@@ -88,10 +92,7 @@ backend/
 │   │   ├── teams.py
 │   │   └── optimization.py
 │   └── utils/
-├── data/                   JSON flat-file database (people, projects, assignments, teams)
-│   ├── people.json
-│   ├── projects.json
-│   └── teams.json
+├── data/                   Legacy JSON data files, the source of scripts/import_json_data.py
 ├── alembic/                Migrations for the auth schema (Postgres)
 │   └── versions/
 ├── scripts/
@@ -119,8 +120,8 @@ backend/
 | GET/PUT/DELETE | `/api/v1/people/{id}` | Read / update / delete a person |
 | GET/POST | `/api/v1/projects` | List / create projects |
 | GET/PUT/DELETE | `/api/v1/projects/{id}` | Read / update / delete a project |
-| GET/POST/PUT/DELETE | `/api/v1/skills` | Manage skills |
-| GET/POST/PUT/DELETE | `/api/v1/roles` | Manage roles |
+| GET/POST/PUT/DELETE | `/api/v1/skills` | Manage skills (deleting one a person has or a phase requires returns 409) |
+| GET/POST/PUT/DELETE | `/api/v1/roles` | Manage roles (deleting one a person has returns 409) |
 | GET/POST/PUT/DELETE | `/api/v1/tags` | Manage person tags (deleting one removes it from every person and project exclusion) |
 | GET/POST | `/api/v1/teams` | List / create teams |
 | POST | `/api/v1/teams/{id}/apply` | Replace the project's staffing with a team's assignments |
@@ -159,9 +160,29 @@ uv run ruff check backend/src
 
 ## Data layer
 
-People/Projects/Teams/Assignments are stored as JSON files in `backend/data/`. The `FileRepository[T]` generic class handles CRUD over these files.
+All business data is in Postgres (`api.db.business`). Each entity group has a repository in `src/api/repositories/` that keeps the `list/get/create/update/delete` interface of the legacy `FileRepository` and maps between the API's Pydantic models and the rows:
 
-The skills, roles and tags catalogs are in Postgres (`skills`, `job_roles`, `tags`), behind `CatalogRepository` (`src/api/repositories/catalog_repository.py`), which keeps `FileRepository`'s `list/get/create/update/delete` interface. A handler gets one through `Depends(get_skill_repo)`, `Depends(get_role_repo)` or `Depends(get_tag_repo)`. They are built on the request's `Transaction` session (`src/api/db/session.py`), which commits once after the handler returns and before the response is sent, and rolls back if the handler raises. Repository writes flush, so a duplicate id raises `IntegrityError` inside the handler, which returns 409. Deleting an organization deletes its catalogs through the `organization_id` foreign key.
+- `CatalogRepository`: the skills, roles and tags catalogs (`skills`, `job_roles`, `tags`).
+- `PersonRepository`: `people`, with `person_skills`, `person_tags` and `person_affinities` link rows and JSONB value objects (vacations, availability windows, preferences, growth targets).
+- `ProjectRepository`: `projects`, with `project_phases` and `phase_skill_requirements` in `position` order, and `project_excluded_tags`. `update` changes the kept phases in place and deletes only the removed ones, since a phase's assignments are deleted with it.
+- `AssignmentRepository`: `assignments`, and `lock()`, a per-organization `pg_advisory_xact_lock`.
+- `TeamRepository`: `teams`, with members and coverage as JSONB solver snapshots.
+
+A handler gets a repository through `Depends(get_<entity>_repo)`. All of them are built on the request's `Transaction` session (`src/api/db/session.py`), which commits once after the handler returns and before the response is sent, and rolls back if the handler raises, so a request's writes land together or not at all. Repository writes flush, so a constraint violation raises `IntegrityError` inside the handler. `apply_team`, `apply_teams` and assignment create/update take the organization's assignment lock before reading anything, so concurrent ones run one after another and the over-allocation check sees the other's committed assignments.
+
+Skill descriptions are stored only in the catalog: a person's skills and a phase's requirements are returned with the catalog's description. Link rows have no order, so a person's skills and tags and a project's excluded tags are returned sorted by id. People and projects list by name, assignments by start date, teams oldest first.
+
+References are checked with readable 400s before writing: unknown role, skills, tags, manager or affinity people on a person; unknown person, project or phase on an assignment; unknown project or members on a team. A skill a project phase requires that is not in the catalog yet is added to it, as phase requirements were never limited to the catalog.
+
+Deletes follow the foreign keys:
+
+| Deleted | Effect |
+|---|---|
+| Person | Their assignments, skills, tags and affinities (both directions) are deleted. People they managed get `manager_id = NULL`. Saved teams that include them are deleted. |
+| Project | Its phases, assignments and teams are deleted. |
+| Skill or role in use | Refused with 409, naming the people (and, for a skill, the project phases) that use it. |
+| Tag | Removed from people and project exclusions. |
+| Organization | All of its business data, in one transaction. |
 
 Auth data (users, roles, permissions, refresh tokens) lives in Postgres instead — see below.
 
@@ -169,7 +190,7 @@ Auth data (users, roles, permissions, refresh tokens) lives in Postgres instead 
 
 ## Database (auth schema)
 
-Postgres holds the **auth data** (`users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `refresh_tokens`) and the business-data tables (`api.db.business`) via SQLAlchemy 2.0 + Alembic. Of the business data, only the skills, roles and tags catalogs are served from Postgres so far; the rest stays on the JSON data layer described above.
+Postgres holds the **auth data** (`users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `refresh_tokens`) and the business-data tables (`api.db.business`) via SQLAlchemy 2.0 + Alembic. All business data is served from Postgres, see [Data layer](#data-layer).
 
 Start local Postgres first:
 
@@ -239,6 +260,8 @@ uv run python scripts/import_json_data.py                      # every group, in
 ```
 
 **Cutover.** The API reads skills, roles and tags from Postgres only, so on deploying this version run `alembic upgrade head` (the production entrypoint does it) and then `uv run python scripts/import_json_data.py --entities skills,roles,tags`. Until then the catalogs look empty. The JSON files for them are no longer read or written.
+
+**Cutover (people, projects, assignments, teams).** The API now reads and writes every entity group in Postgres only. On deploying this version, after the catalogs above are imported, run `uv run python scripts/import_json_data.py --entities people,projects,assignments,teams` (try it with `--dry-run` first). Until then people, projects, assignments and teams look empty. No route reads or writes `DATA_DIR/*.json` any more; keep the files until the import report has been checked.
 
 Entity groups are `skills`, `roles`, `tags`, `people`, `projects`, `assignments`, `teams`. Import them in that order, across runs too, since references are checked against what is already in the database. The report lists every record it drops (organization gone, invalid record, missing role/skill/person/project/phase), every reference it drops from a kept record (manager, affinity, tag), skills it adds to the catalog because a phase requires them, and assignments imported with `end` before `start`.
 

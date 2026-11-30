@@ -74,7 +74,7 @@ def require_org_member(
     organization's data.
 
     Returns:
-        The organization id, for scoping FileRepository reads and writes.
+        The organization id, for scoping repository reads and writes.
 
     Raises:
         HTTPException: 400 if the header isn't a valid UUID, 403 if the caller has

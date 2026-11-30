@@ -1,36 +1,18 @@
-import pytest
-from fastapi.testclient import TestClient
+import uuid
 
-from api.main import app
-from api.models.assignment import Assignment
-from api.models.person import Person
-from api.models.project import Project
-from api.models.team import Team
+from sqlalchemy import func, select
+
+from api.db import business
+from api.db.base import Base
 from api.db.session import SessionLocal
-from api.repositories.catalog_repository import (
-    get_role_repo,
-    get_skill_repo,
-    get_tag_repo,
-)
-from api.repositories.file_repository import FileRepository
-from api.v1 import assignments as assignments_module
-from api.v1 import people as people_module
-from api.v1 import projects as projects_module
-from api.v1 import teams as teams_module
 from optimizer.models import Seniority
 from tests.conftest import one_phase, register_and_login
 
-
-@pytest.fixture
-def isolated_client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(people_module, "repo", FileRepository("people", Person))
-    monkeypatch.setattr(projects_module, "repo", FileRepository("projects", Project))
-    monkeypatch.setattr(teams_module, "repo", FileRepository("teams", Team))
-    monkeypatch.setattr(
-        assignments_module, "repo", FileRepository("assignments", Assignment)
-    )
-    return TestClient(app, base_url="https://testserver")
+BUSINESS_TABLES = [
+    mapper.class_
+    for mapper in Base.registry.mappers
+    if mapper.class_.__module__ == business.__name__
+]
 
 
 def _create_org(client, headers, name="Acme Corp"):
@@ -352,12 +334,29 @@ def _seed_org_data(client, headers):
             "role": "Backend Developer",
             "seniority": Seniority.SENIOR,
             "working_days_per_week": 5,
+            "skills": [{"id": "python", "level": 3}],
         },
         headers=headers,
     ).json()
+    client.post(
+        "/api/v1/people/",
+        json={
+            "name": "Bob Durand",
+            "role": "Backend Developer",
+            "seniority": Seniority.MID,
+            "manager_id": person["id"],
+            "affinities": {person["id"]: 2},
+            "tags": ["External"],
+        },
+        headers=headers,
+    )
     project = client.post(
         "/api/v1/projects/",
-        json={"name": "Project X", "phases": one_phase()},
+        json={
+            "name": "Project X",
+            "phases": one_phase([{"id": "python", "min_level": 0, "fte": 1}]),
+            "excluded_tags": ["External"],
+        },
         headers=headers,
     ).json()
     client.post(
@@ -383,8 +382,19 @@ def _seed_org_data(client, headers):
     )
 
 
-def test_delete_organization_removes_its_data(isolated_client):
-    client = isolated_client
+def _row_counts(organization_id: str) -> dict[str, int]:
+    with SessionLocal() as db:
+        return {
+            model.__tablename__: db.scalar(
+                select(func.count())
+                .select_from(model)
+                .where(model.organization_id == uuid.UUID(organization_id))
+            )
+            for model in BUSINESS_TABLES
+        }
+
+
+def test_delete_organization_removes_all_its_business_data(client):
     doomed_headers = register_and_login(client, "doomed@example.com")
     kept_headers = register_and_login(client, "kept@example.com")
     doomed_id = _create_org(client, doomed_headers, name="Doomed")["id"]
@@ -393,24 +403,12 @@ def test_delete_organization_removes_its_data(isolated_client):
     kept = {**kept_headers, "X-Organization-Id": kept_id}
     _seed_org_data(client, doomed)
     _seed_org_data(client, kept)
-    repos = {
-        "people": people_module.repo,
-        "projects": projects_module.repo,
-        "teams": teams_module.repo,
-        "assignments": assignments_module.repo,
-    }
-    with SessionLocal() as db:
-        catalog_repos = {
-            "roles": get_role_repo(db),
-            "skills": get_skill_repo(db),
-            "tags": get_tag_repo(db),
-        }
-        for repo in (*repos.values(), *catalog_repos.values()):
-            assert len(repo.list(doomed_id)) == 1
+    seeded = _row_counts(doomed_id)
+    assert all(seeded.values()), seeded
 
-        response = client.delete(f"/api/v1/organizations/{doomed_id}", headers=doomed)
+    response = client.delete(f"/api/v1/organizations/{doomed_id}", headers=doomed)
 
-        assert response.status_code == 204
-        for collection, repo in (*repos.items(), *catalog_repos.items()):
-            assert repo.list(doomed_id) == []
-            assert len(client.get(f"/api/v1/{collection}/", headers=kept).json()) == 1
+    assert response.status_code == 204
+    assert set(_row_counts(doomed_id).values()) == {0}
+    assert _row_counts(kept_id) == seeded
+    assert len(client.get("/api/v1/people/", headers=kept).json()) == 2

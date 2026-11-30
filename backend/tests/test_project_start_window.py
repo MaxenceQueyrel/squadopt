@@ -1,18 +1,6 @@
 import pytest
-from fastapi.testclient import TestClient
 
-from api.main import app
-from api.models.project import Project
-from api.repositories.file_repository import FileRepository
-from api.v1 import projects as projects_module
 from tests.conftest import one_phase
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(projects_module, "repo", FileRepository("projects", Project))
-    return TestClient(app)
 
 
 JANUARY = {"start": "2026-01-05", "end": "2026-01-30"}
