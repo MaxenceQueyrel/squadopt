@@ -5,15 +5,17 @@ from api.main import app
 from api.models.assignment import Assignment
 from api.models.person import Person
 from api.models.project import Project
-from api.models.role import Role as RoleCatalogEntry
-from api.models.skill import Skill
 from api.models.team import Team
+from api.db.session import SessionLocal
+from api.repositories.catalog_repository import (
+    get_role_repo,
+    get_skill_repo,
+    get_tag_repo,
+)
 from api.repositories.file_repository import FileRepository
 from api.v1 import assignments as assignments_module
 from api.v1 import people as people_module
 from api.v1 import projects as projects_module
-from api.v1 import roles as roles_module
-from api.v1 import skills as skills_module
 from api.v1 import teams as teams_module
 from optimizer.models import Seniority
 from tests.conftest import one_phase, register_and_login
@@ -25,8 +27,6 @@ def isolated_client(tmp_path, monkeypatch):
     monkeypatch.setattr(people_module, "repo", FileRepository("people", Person))
     monkeypatch.setattr(projects_module, "repo", FileRepository("projects", Project))
     monkeypatch.setattr(teams_module, "repo", FileRepository("teams", Team))
-    monkeypatch.setattr(roles_module, "repo", FileRepository("roles", RoleCatalogEntry))
-    monkeypatch.setattr(skills_module, "repo", FileRepository("skills", Skill))
     monkeypatch.setattr(
         assignments_module, "repo", FileRepository("assignments", Assignment)
     )
@@ -344,6 +344,7 @@ def test_add_member_with_unknown_role_returns_422(client):
 def _seed_org_data(client, headers):
     client.post("/api/v1/roles/", json={"id": "Backend Developer"}, headers=headers)
     client.post("/api/v1/skills/", json={"id": "python"}, headers=headers)
+    client.post("/api/v1/tags/", json={"id": "External"}, headers=headers)
     person = client.post(
         "/api/v1/people/",
         json={
@@ -382,7 +383,7 @@ def _seed_org_data(client, headers):
     )
 
 
-def test_delete_organization_removes_its_file_repository_data(isolated_client):
+def test_delete_organization_removes_its_data(isolated_client):
     client = isolated_client
     doomed_headers = register_and_login(client, "doomed@example.com")
     kept_headers = register_and_login(client, "kept@example.com")
@@ -397,15 +398,19 @@ def test_delete_organization_removes_its_file_repository_data(isolated_client):
         "projects": projects_module.repo,
         "teams": teams_module.repo,
         "assignments": assignments_module.repo,
-        "roles": roles_module.repo,
-        "skills": skills_module.repo,
     }
-    for repo in repos.values():
-        assert len(repo.list(doomed_id)) == 1
+    with SessionLocal() as db:
+        catalog_repos = {
+            "roles": get_role_repo(db),
+            "skills": get_skill_repo(db),
+            "tags": get_tag_repo(db),
+        }
+        for repo in (*repos.values(), *catalog_repos.values()):
+            assert len(repo.list(doomed_id)) == 1
 
-    response = client.delete(f"/api/v1/organizations/{doomed_id}", headers=doomed)
+        response = client.delete(f"/api/v1/organizations/{doomed_id}", headers=doomed)
 
-    assert response.status_code == 204
-    for collection, repo in repos.items():
-        assert repo.list(doomed_id) == []
-        assert len(client.get(f"/api/v1/{collection}/", headers=kept).json()) == 1
+        assert response.status_code == 204
+        for collection, repo in (*repos.items(), *catalog_repos.items()):
+            assert repo.list(doomed_id) == []
+            assert len(client.get(f"/api/v1/{collection}/", headers=kept).json()) == 1

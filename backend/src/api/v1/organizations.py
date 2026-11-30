@@ -19,9 +19,6 @@ from api.schemas.organizations import (
 from api.v1 import assignments as assignments_module
 from api.v1 import people as people_module
 from api.v1 import projects as projects_module
-from api.v1 import roles as roles_module
-from api.v1 import skills as skills_module
-from api.v1 import tags as tags_module
 from api.v1 import teams as teams_module
 
 router = APIRouter()
@@ -163,14 +160,13 @@ def delete_organization(
     organization: Organization = Depends(require_org_owner),
     db: Session = Depends(get_db),
 ):
+    # The skills, roles and tags rows go with the organization row, through the
+    # organization_id foreign key's ON DELETE CASCADE.
     for module in (
         people_module,
         projects_module,
         teams_module,
         assignments_module,
-        roles_module,
-        skills_module,
-        tags_module,
     ):
         module.repo.delete_all(str(organization.id))
     db.execute(

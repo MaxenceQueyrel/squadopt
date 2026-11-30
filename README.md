@@ -227,8 +227,8 @@ To override a value, export it as an environment variable. The backend also read
 
 Data is split across two stores:
 
-- **Postgres** (`DATABASE_URL`) holds users, roles, permissions, refresh tokens, organizations and organization members, managed with SQLAlchemy + Alembic — see [backend/README.md](backend/README.md#database-auth-schema).
-- **JSON files** in `DATA_DIR` hold people, projects, teams, skills, roles and assignments, each record tagged with its `organization_id`. The directory is gitignored and the files are created empty on first use.
+- **Postgres** (`DATABASE_URL`) holds users, roles, permissions, refresh tokens, organizations and organization members, plus the skills, roles and tags catalogs, managed with SQLAlchemy + Alembic — see [backend/README.md](backend/README.md#database-auth-schema).
+- **JSON files** in `DATA_DIR` hold people, projects, teams and assignments, each record tagged with its `organization_id`. The directory is gitignored and the files are created empty on first use.
 
 ---
 

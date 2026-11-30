@@ -7,10 +7,17 @@ from pydantic import BaseModel, Field
 from api.core.deps import require_org_member
 from api.core.people_csv import PersonCsvRowError, decode_people_csv, encode_people_csv
 from api.models.person import Person, PersonCreate
+from api.models.role import Role
+from api.models.skill import Skill
+from api.models.tag import Tag
+from api.repositories.catalog_repository import (
+    CatalogRepository,
+    get_role_repo,
+    get_skill_repo,
+    get_tag_repo,
+)
 from api.repositories.file_repository import FileRepository
 from api.v1 import assignments as assignments_module
-from api.v1 import roles as roles_module
-from api.v1 import skills as skills_module
 from api.v1 import tags as tags_module
 from optimizer.availability import daily_availability
 from optimizer.models import AvailabilityWindow, DateRange
@@ -69,8 +76,10 @@ def list_people(organization_id: str = Depends(require_org_member)):
     return repo.list(organization_id)
 
 
-def _require_known_role(role: str, organization_id: str) -> None:
-    if not roles_module.repo.get(role, organization_id):
+def _require_known_role(
+    roles: CatalogRepository[Role], role: str, organization_id: str
+) -> None:
+    if not roles.get(role, organization_id):
         raise HTTPException(status_code=400, detail=f"Unknown role: {role}")
 
 
@@ -83,7 +92,13 @@ class ImportSummary(BaseModel):
 
 
 @router.post("/import", response_model=ImportSummary)
-def import_people(file: UploadFile, organization_id: str = Depends(require_org_member)):
+def import_people(
+    file: UploadFile,
+    organization_id: str = Depends(require_org_member),
+    roles: CatalogRepository[Role] = Depends(get_role_repo),
+    skills: CatalogRepository[Skill] = Depends(get_skill_repo),
+    tags: CatalogRepository[Tag] = Depends(get_tag_repo),
+):
     content = file.file.read().decode("utf-8")
     try:
         rows = decode_people_csv(content)
@@ -93,23 +108,17 @@ def import_people(file: UploadFile, organization_id: str = Depends(require_org_m
     # Roles, skills and tags referenced by the CSV that aren't in the catalog yet
     # are created on the fly, rather than failing the import — a CSV is often the
     # first time a roster (and its roles/skills/tags) is entered into the system.
-    existing_role_ids = {role.id for role in roles_module.repo.list(organization_id)}
-    existing_skill_ids = {
-        skill.id for skill in skills_module.repo.list(organization_id)
-    }
-    existing_tag_ids = {tag.id for tag in tags_module.repo.list(organization_id)}
+    existing_role_ids = {role.id for role in roles.list(organization_id)}
+    existing_skill_ids = {skill.id for skill in skills.list(organization_id)}
+    existing_tag_ids = {tag.id for tag in tags.list(organization_id)}
     created_roles: list[str] = []
     created_skills: list[str] = []
     created_tags: list[str] = []
 
     def _ensure_skill(skill_id: str, description: str = "") -> None:
-        # A blank id would make FileRepository.create() mint a random uuid instead,
-        # spawning a junk catalog entry that doesn't match the (still-blank) cell.
         if not skill_id or skill_id in existing_skill_ids:
             return
-        skills_module.repo.create(
-            {"id": skill_id, "description": description}, organization_id
-        )
+        skills.create({"id": skill_id, "description": description}, organization_id)
         existing_skill_ids.add(skill_id)
         created_skills.append(skill_id)
 
@@ -117,9 +126,7 @@ def import_people(file: UploadFile, organization_id: str = Depends(require_org_m
     skipped: list[str] = []
     for person_id, data in rows:
         if data.role and data.role not in existing_role_ids:
-            roles_module.repo.create(
-                {"id": data.role, "description": ""}, organization_id
-            )
+            roles.create({"id": data.role, "description": ""}, organization_id)
             existing_role_ids.add(data.role)
             created_roles.append(data.role)
 
@@ -130,9 +137,7 @@ def import_people(file: UploadFile, organization_id: str = Depends(require_org_m
 
         for tag_id in data.tags:
             if tag_id and tag_id not in existing_tag_ids:
-                tags_module.repo.create(
-                    {"id": tag_id, "description": ""}, organization_id
-                )
+                tags.create({"id": tag_id, "description": ""}, organization_id)
                 existing_tag_ids.add(tag_id)
                 created_tags.append(tag_id)
 
@@ -171,10 +176,13 @@ def get_person(person_id: str, organization_id: str = Depends(require_org_member
 
 @router.post("/", response_model=Person, status_code=201)
 def create_person(
-    data: PersonCreate, organization_id: str = Depends(require_org_member)
+    data: PersonCreate,
+    organization_id: str = Depends(require_org_member),
+    roles: CatalogRepository[Role] = Depends(get_role_repo),
+    tags: CatalogRepository[Tag] = Depends(get_tag_repo),
 ):
-    _require_known_role(data.role, organization_id)
-    tags_module.require_known_tags(data.tags, organization_id)
+    _require_known_role(roles, data.role, organization_id)
+    tags_module.require_known_tags(tags, data.tags, organization_id)
     return repo.create(data.model_dump(), organization_id)
 
 
@@ -183,9 +191,11 @@ def update_person(
     person_id: str,
     data: PersonCreate,
     organization_id: str = Depends(require_org_member),
+    roles: CatalogRepository[Role] = Depends(get_role_repo),
+    tags: CatalogRepository[Tag] = Depends(get_tag_repo),
 ):
-    _require_known_role(data.role, organization_id)
-    tags_module.require_known_tags(data.tags, organization_id)
+    _require_known_role(roles, data.role, organization_id)
+    tags_module.require_known_tags(tags, data.tags, organization_id)
     person = repo.update(person_id, data.model_dump(), organization_id)
     if not person:
         raise HTTPException(status_code=404, detail="Person not found")
