@@ -219,6 +219,24 @@ def test_person_with_a_repeated_skill_returns_422(client, org_headers, org_id):
     assert response.status_code == 422
 
 
+def test_person_with_an_affinity_out_of_range_returns_422(client, org_headers, org_id):
+    seed_person(org_id, "alice")
+
+    created = client.post(
+        "/api/v1/people/",
+        json=_person_payload(affinities={"alice": 7}),
+        headers=org_headers,
+    )
+    updated = client.put(
+        "/api/v1/people/alice",
+        json=_person_payload(affinities={"alice": -6}),
+        headers=org_headers,
+    )
+
+    assert created.status_code == 422
+    assert updated.status_code == 422
+
+
 def test_updating_a_person_replaces_their_links_and_keeps_incoming_ones(
     client, org_headers, org_id
 ):

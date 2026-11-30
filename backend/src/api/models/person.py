@@ -1,4 +1,4 @@
-from typing import Self
+from typing import Annotated, Self
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 from optimizer.availability import base_availability_ratio
@@ -24,7 +24,9 @@ class PersonBase(BaseModel):
     availability_windows: list[AvailabilityWindow] = []
     preferences: list[str] = []
     growth_targets: list[str] = []
-    affinities: dict[str, float] = {}  # person_id → score (-5 to +5)
+    affinities: dict[
+        str, Annotated[float, Field(ge=-5, le=5)]
+    ] = {}  # person_id → score
     tags: list[str] = []
 
 

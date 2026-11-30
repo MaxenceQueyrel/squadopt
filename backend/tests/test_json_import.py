@@ -174,6 +174,12 @@ def test_report_lists_every_dropped_record_with_its_reason():
             "eve",
             "invalid record: seniority: Input should be 'junior', 'mid', 'senior' or 'lead'",
         ),
+        (
+            "people",
+            str(ORG_ID),
+            "frank",
+            "invalid record: affinities.bob: Input should be less than or equal to 5",
+        ),
         ("assignments", str(ORG_ID), "a-person-gone", "person 'carol' does not exist"),
         ("assignments", str(ORG_ID), "a-project-gone", "project 'gone' does not exist"),
         (
@@ -268,7 +274,7 @@ def test_script_dry_run_commits_nothing():
 
     assert result.returncode == 0, result.stderr
     assert "Dry run: nothing committed." in result.stdout
-    assert "Dropped records (12):" in result.stdout
+    assert "Dropped records (13):" in result.stdout
     with SessionLocal() as db:
         assert _count(db, Skill) == 0
         assert _count(db, Person) == 0
