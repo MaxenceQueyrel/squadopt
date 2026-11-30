@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from optimizer.models import SkillLevel
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import InstrumentedAttribute, Session
@@ -348,9 +349,31 @@ def _import_people(
                         f"affinity with '{other_person_id}' who does not exist",
                     )
                 )
+        person_skills: dict[str, SkillLevel] = {}
+        for skill in person.skills:
+            if skill.id in person_skills:
+                report.dropped_references.append(
+                    Note(
+                        "people",
+                        person.organization_id,
+                        person.id,
+                        f"skill '{skill.id}' is listed more than once",
+                    )
+                )
+            else:
+                person_skills[skill.id] = skill
         person_tags = []
         for tag_id in person.tags:
-            if (organization_id, tag_id) in tags:
+            if tag_id in person_tags:
+                report.dropped_references.append(
+                    Note(
+                        "people",
+                        person.organization_id,
+                        person.id,
+                        f"tag '{tag_id}' is listed more than once",
+                    )
+                )
+            elif (organization_id, tag_id) in tags:
                 person_tags.append(tag_id)
             else:
                 report.dropped_references.append(
@@ -365,6 +388,7 @@ def _import_people(
             person.model_copy(
                 update={
                     "manager_id": manager_id,
+                    "skills": list(person_skills.values()),
                     "affinities": affinities,
                     "tags": person_tags,
                 }
@@ -403,7 +427,16 @@ def _import_projects(
         existing.add((organization_id, project.id))
         excluded_tags = []
         for tag_id in project.excluded_tags:
-            if (organization_id, tag_id) in tags:
+            if tag_id in excluded_tags:
+                report.dropped_references.append(
+                    Note(
+                        "projects",
+                        project.organization_id,
+                        project.id,
+                        f"excluded tag '{tag_id}' is listed more than once",
+                    )
+                )
+            elif (organization_id, tag_id) in tags:
                 excluded_tags.append(tag_id)
             else:
                 report.dropped_references.append(

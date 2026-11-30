@@ -89,10 +89,13 @@ def test_import_copies_valid_records_in_the_current_shape():
         assert alice.preferences == ["python"]
         assert alice.growth_targets == ["sql"]
         assert db.get_one(Person, (ORG_ID, "bob")).manager_id is None
-        assert _ids(db, PersonSkill, PersonSkill.person_id, PersonSkill.skill_id) == {
-            ("alice", "python"),
-            ("bob", "sql"),
-        }
+        assert _ids(
+            db,
+            PersonSkill,
+            PersonSkill.person_id,
+            PersonSkill.skill_id,
+            PersonSkill.level,
+        ) == {("alice", "python", 4.0), ("bob", "sql", 3.0)}
         assert _ids(db, PersonTag, PersonTag.person_id, PersonTag.tag_id) == {
             ("alice", "remote")
         }
@@ -209,6 +212,9 @@ def test_report_lists_every_dropped_record_with_its_reason():
         ("alice", "tag 'gone-tag' is not in the tags catalog"),
         ("bob", "manager 'nobody' does not exist"),
         ("nova", "excluded tag 'gone-tag' is not in the tags catalog"),
+        ("alice", "skill 'python' is listed more than once"),
+        ("alice", "tag 'remote' is listed more than once"),
+        ("nova", "excluded tag 'remote' is listed more than once"),
     }
     assert {(note.id, note.reason) for note in report.created_skills} == {
         ("kubernetes", "required by project 'atlas' phase 'main'")
