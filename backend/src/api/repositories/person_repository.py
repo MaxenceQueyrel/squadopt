@@ -12,9 +12,9 @@ from api.models.person import Person
 class PersonRepository:
     """Reads and writes an organization's people and their skill, tag and affinity links.
 
-    Works on the request's session. Writes flush
-    and never commit: the `Transaction` dependency commits once the handler
-    returns. A person's skill descriptions come from the skills catalog.
+    Works on the request's session. Writes flush and never commit: the
+    `Transaction` dependency commits once the handler returns. A person's skill
+    descriptions come from the skills catalog.
     """
 
     def __init__(self, db: Session):

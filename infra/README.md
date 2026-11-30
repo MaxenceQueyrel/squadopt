@@ -50,7 +50,7 @@ make logs
 | Frontend | <http://localhost:3000> |
 | Backend | <http://localhost:8000> |
 | API docs | <http://localhost:8000/docs> |
-| Postgres | `localhost:5432` (auth data only — see [backend/README.md](../backend/README.md#database-auth-schema)) |
+| Postgres | `localhost:5432` (auth and business data — see [backend/README.md](../backend/README.md#database)) |
 
 ### How it works
 

@@ -51,7 +51,7 @@ Export them, or set them in `backend/.env` (copy from `.env.example`), which the
 |----------|---------|-------------|
 | `DEBUG` | `false` | Enable debug mode (`.env.example` sets `true` for local development) |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated allowed origins |
-| `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@localhost:5432/team_manager` | Postgres connection string — auth and business data, see [Database (auth schema)](#database-auth-schema) |
+| `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@localhost:5432/team_manager` | Postgres connection string — auth and business data, see [Database](#database) |
 | `JWT_SECRET` | `change-me` | Signing secret for access/refresh tokens. The backend refuses to start with the default unless `DEBUG=true` |
 | `JWT_ACCESS_TTL_MINUTES` | `15` | Access token lifetime |
 | `REFRESH_TTL_DAYS` | `30` | Refresh token lifetime |
@@ -90,7 +90,7 @@ backend/
 │   │   ├── teams.py
 │   │   └── optimization.py
 │   └── utils/
-├── alembic/                Migrations for the auth schema (Postgres)
+├── alembic/                Migrations (auth and business data)
 │   └── versions/
 ├── scripts/
 │   ├── bootstrap_manager.py  One-off CLI to promote the first manager account
@@ -187,7 +187,7 @@ Auth data (users, roles, permissions, refresh tokens) lives in Postgres instead 
 
 ---
 
-## Database (auth schema)
+## Database
 
 Postgres holds the **auth data** (`users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `refresh_tokens`) and the business-data tables (`api.db.business`) via SQLAlchemy 2.0 + Alembic. All business data is served from Postgres, see [Data layer](#data-layer).
 
@@ -262,7 +262,13 @@ uv run python scripts/import_json_data.py --json-dir data             # every gr
 
 Entity groups are `skills`, `roles`, `tags`, `people`, `projects`, `assignments`, `teams`. Import them in that order, across runs too, since references are checked against what is already in the database. The report lists every record it drops (organization gone, invalid record, missing role/skill/person/project/phase), every reference it drops from a kept record (manager, affinity, tag), skills it adds to the catalog because a phase requires them, and assignments imported with `end` before `start`.
 
-In the production stack the container no longer mounts the JSON files: copy them in first, e.g. `docker compose -f infra/docker-compose.yml cp ./json-backup backend:/tmp/json`, then `docker compose -f infra/docker-compose.yml exec backend uv run --no-dev python scripts/import_json_data.py --json-dir /tmp/json --dry-run`.
+The dev stack kept the files in `backend/data/`. The production stack kept them on its `backend_data` volume, which it no longer mounts, and since its compose project was renamed to `squadopt` that volume survives under the old project's name, `infra_backend_data`. Copy the files out of it first:
+
+```bash
+docker run --rm -v infra_backend_data:/data -v "$PWD/json-backup":/out alpine sh -c 'cp /data/*.json /out'
+```
+
+Then copy them into the production backend container, e.g. `docker compose -f infra/docker-compose.yml cp ./json-backup backend:/tmp/json`, then `docker compose -f infra/docker-compose.yml exec backend uv run --no-dev python scripts/import_json_data.py --json-dir /tmp/json --dry-run`.
 
 ---
 

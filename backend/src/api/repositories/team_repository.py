@@ -12,9 +12,9 @@ from api.models.team import Team
 class TeamRepository:
     """Reads and writes an organization's saved teams.
 
-    Works on the request's session. Writes flush
-    and never commit: the `Transaction` dependency commits once the handler
-    returns. Teams list oldest first, as they were saved.
+    Works on the request's session. Writes flush and never commit: the
+    `Transaction` dependency commits once the handler returns. Teams list oldest
+    first, as they were saved.
     """
 
     def __init__(self, db: Session):
