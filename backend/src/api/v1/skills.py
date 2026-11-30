@@ -115,4 +115,10 @@ def delete_skill(
             status_code=409,
             detail=f"Skill '{skill_id}' is in use by {'; '.join(uses)}",
         )
-    repo.delete(skill_id, organization_id)
+    # A person or phase may have taken the skill since the check above.
+    try:
+        repo.delete(skill_id, organization_id)
+    except IntegrityError:
+        raise HTTPException(
+            status_code=409, detail=f"Skill '{skill_id}' is in use"
+        ) from None

@@ -79,4 +79,10 @@ def delete_role(
             status_code=409,
             detail=f"Role '{role_id}' is in use by people: {', '.join(holders)}",
         )
-    repo.delete(role_id, organization_id)
+    # A person may have taken the role since the check above.
+    try:
+        repo.delete(role_id, organization_id)
+    except IntegrityError:
+        raise HTTPException(
+            status_code=409, detail=f"Role '{role_id}' is in use"
+        ) from None
