@@ -1,6 +1,7 @@
 import pytest
 
-from api.models.assignment import Assignment
+from api.db.session import SessionLocal
+from api.repositories.assignment_repository import AssignmentRepository
 from tests.conftest import PHASE_DATES, ONE_FTE_NEED, seed_person, seed_project
 
 
@@ -330,25 +331,36 @@ def test_float_round_off_does_not_block_a_full_allocation(client, org_headers):
         assert response.status_code == 201
 
 
+def test_stored_assignment_ending_before_it_starts_loads_and_can_be_deleted(
+    client, org_headers
+):
+    # The API no longer saves reversed assignments, but rows stored before can be.
+    with SessionLocal() as db:
+        AssignmentRepository(db).create(
+            {
+                "id": "reversed",
+                "person_id": "person-1",
+                "project_id": "project-1",
+                "phase_id": "main",
+                "ratio": 1.0,
+                "start": "2026-01-31",
+                "end": "2026-01-01",
+            },
+            org_headers["X-Organization-Id"],
+        )
+        db.commit()
+
+    listed = client.get("/api/v1/assignments/", headers=org_headers)
+    deleted = client.delete("/api/v1/assignments/reversed", headers=org_headers)
+
+    assert [a["id"] for a in listed.json()] == ["reversed"]
+    assert deleted.status_code == 204
+
+
 def test_create_assignment_without_phase_id_is_rejected(client, org_headers):
     response = _create_assignment(client, org_headers, phase_id=None)
 
     assert response.status_code == 422
-
-
-def test_legacy_assignment_without_phase_id_loads_in_the_main_phase():
-    legacy = {
-        "id": "legacy-assignment",
-        "organization_id": "org",
-        "person_id": "person-1",
-        "project_id": "project-1",
-        "ratio": 1.0,
-        "start": "2026-01-01",
-        "end": "2026-01-31",
-        "phase_id": None,
-    }
-
-    assert Assignment.model_validate(legacy).phase_id == "main"
 
 
 @pytest.mark.parametrize(

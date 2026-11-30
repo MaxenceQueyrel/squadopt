@@ -98,7 +98,6 @@ make down-prod
 ### Volumes
 
 - `postgres_data` holds the Postgres database.
-- `backend_data` persists `backend/data/` (the JSON flat-file database) across container restarts.
 
 ---
 
@@ -108,7 +107,6 @@ Local development reads the `.env` file at the repo root (copy `.env.example`). 
 
 | Variable | Dev default | Prod default | Description |
 |----------|------------|-------------|-------------|
-| `DATA_DIR` | `/app/backend/data` | `/app/backend/data` | Data directory inside the container |
 | `DEBUG` | `true` | _(unset / false)_ | Enable debug mode |
 | `CORS_ORIGINS` | `http://localhost:3000` | `http://localhost` | Allowed CORS origins |
 | `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@postgres:5432/team_manager` | _(required, `infra/.env.prod`)_ | Postgres connection string |

@@ -416,6 +416,7 @@ def test_apply_team_failing_after_its_first_write_changes_nothing(
         assert _get(client, org_headers, "assignments/").json() == [replaced]
 
 
+@pytest.mark.commits
 def test_concurrent_applies_that_together_over_allocate_give_one_201_and_one_400(
     org_headers, org_id, monkeypatch
 ):

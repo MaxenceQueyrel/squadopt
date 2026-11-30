@@ -12,7 +12,7 @@ from api.models.assignment import Assignment
 class AssignmentRepository:
     """Reads and writes an organization's assignments.
 
-    Keeps `FileRepository`'s interface, on the request's session. Writes flush
+    Works on the request's session. Writes flush
     and never commit: the `Transaction` dependency commits once the handler
     returns.
     """

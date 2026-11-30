@@ -1,4 +1,4 @@
-"""One-off CLI to copy the JSON business data in DATA_DIR into Postgres.
+"""One-off CLI to copy the legacy JSON business data files into Postgres.
 
 Runs in one transaction and only reads the JSON files. Rows that already exist
 are skipped, so running it again is safe; each cutover can import its own
@@ -7,14 +7,13 @@ entity groups with --entities. Groups must be imported in foreign-key order
 references are checked against what is already in the database.
 
 Usage:
-    uv run python scripts/import_json_data.py [--data-dir DIR]
+    uv run python scripts/import_json_data.py --json-dir DIR
         [--entities skills,roles,tags] [--dry-run]
 """
 
 import argparse
 from pathlib import Path
 
-from api.core.config import get_configs
 from api.db.json_import import ENTITY_GROUPS, import_json_data
 from api.db.session import SessionLocal
 
@@ -33,10 +32,10 @@ def _entities(value: str) -> list[str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--data-dir",
+        "--json-dir",
         type=Path,
-        default=get_configs().data_dir,
-        help="directory holding the <entity>.json files (default: DATA_DIR)",
+        required=True,
+        help="directory holding the <entity>.json files",
     )
     parser.add_argument(
         "--entities",
@@ -52,7 +51,7 @@ def main() -> None:
     args = parser.parse_args()
 
     with SessionLocal() as db:
-        report = import_json_data(db, args.data_dir, args.entities)
+        report = import_json_data(db, args.json_dir, args.entities)
         if args.dry_run:
             db.rollback()
         else:

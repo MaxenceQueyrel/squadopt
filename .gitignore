@@ -18,10 +18,6 @@ infra/.env.prod
 # ── Docker ────────────────────────────────────────────────────────────────────
 # (keep docker-compose files but ignore generated runtime artifacts)
 
-# ── Backend runtime data ───────────────────────────────────────────────────────
-# FileRepository-backed JSON store, mutated by app usage — not source.
-backend/data/
-
 # ── Database backups (make backup-db) ─────────────────────────────────────────
 /backups/
 

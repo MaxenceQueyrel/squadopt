@@ -117,6 +117,7 @@ def test_duplicate_id_returns_409(client, org_headers, catalog):
     )
 
 
+@pytest.mark.commits
 def test_concurrent_creates_of_the_same_id_give_one_201_and_one_409(
     org_headers, catalog, monkeypatch
 ):

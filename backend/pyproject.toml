@@ -43,6 +43,9 @@ line-length = 88
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+markers = [
+    "commits: commits for real instead of rolling back; cleans up the users and organizations it creates",
+]
 
 [tool.ty.src]
 include = ["src"]

@@ -27,7 +27,7 @@ from api.db.models import Organization
 from api.db.session import SessionLocal
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(__file__).resolve().parent / "fixtures" / "json_data"
+JSON_DIR = Path(__file__).resolve().parent / "fixtures" / "json_data"
 
 # The fixture's records belong to ORG_ID, which the tests create, or GHOST_ORG_ID,
 # which has no organizations row.
@@ -35,8 +35,11 @@ ORG_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
 GHOST_ORG_ID = "22222222-2222-4222-8222-222222222222"
 
 
+# Set up after _test_transaction, so the organization joins the test's rollback,
+# or, in a `commits` test, is committed for the script's subprocess to see and
+# deleted at teardown.
 @pytest.fixture(autouse=True)
-def _organization():
+def _organization(_test_transaction):
     with SessionLocal() as db:
         db.add(Organization(id=ORG_ID, name="Acme"))
         db.commit()
@@ -44,7 +47,7 @@ def _organization():
 
 def _import(entities: list[str] = list(ENTITY_GROUPS)) -> ImportReport:
     with SessionLocal() as db:
-        report = import_json_data(db, DATA_DIR, entities)
+        report = import_json_data(db, JSON_DIR, entities)
         db.commit()
     return report
 
@@ -128,7 +131,7 @@ def test_import_copies_valid_records_in_the_current_shape():
         }
 
 
-def test_import_runs_the_legacy_conversions():
+def test_import_converts_pre_phases_records():
     _import()
 
     with SessionLocal() as db:
@@ -249,8 +252,8 @@ def _run_script(*args: str) -> subprocess.CompletedProcess:
         [
             sys.executable,
             "scripts/import_json_data.py",
-            "--data-dir",
-            str(DATA_DIR),
+            "--json-dir",
+            str(JSON_DIR),
             *args,
         ],
         cwd=BACKEND_DIR,
@@ -259,6 +262,7 @@ def _run_script(*args: str) -> subprocess.CompletedProcess:
     )
 
 
+@pytest.mark.commits
 def test_script_dry_run_commits_nothing():
     result = _run_script("--dry-run")
 
@@ -270,6 +274,7 @@ def test_script_dry_run_commits_nothing():
         assert _count(db, Person) == 0
 
 
+@pytest.mark.commits
 def test_script_commits_and_rejects_unknown_entity_groups():
     result = _run_script("--entities", "tags,skills")
 

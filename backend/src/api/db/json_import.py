@@ -1,7 +1,7 @@
-"""One-off copy of the JSON business data (`DATA_DIR/*.json`) into Postgres.
+"""One-off copy of the legacy JSON business data files into Postgres.
 
-Records are read through the current API models, so the legacy read-time
-conversions run one last time and the rows land in the current shape.
+Records stored before phases became the only staffing scope are converted to
+the current shape first, then read through the current API models.
 """
 
 import json
@@ -15,6 +15,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
+from api.core.projects_csv import LEGACY_PHASE_ID, legacy_phases
 from api.db import business
 from api.db.models import Organization
 from api.db.rows import (
@@ -112,7 +113,7 @@ class ImportReport:
         return "\n".join(lines)
 
 
-def import_json_data(db: Session, data_dir: Path, entities: list[str]) -> ImportReport:
+def import_json_data(db: Session, json_dir: Path, entities: list[str]) -> ImportReport:
     """Inserts the JSON records of the given entity groups into the business tables.
 
     Rows that already exist (same organization and id) are skipped, so a second
@@ -123,7 +124,7 @@ def import_json_data(db: Session, data_dir: Path, entities: list[str]) -> Import
 
     Args:
         db: The session to insert into; it is flushed but never committed.
-        data_dir: The directory holding `<entity>.json` files; a missing file
+        json_dir: The directory holding `<entity>.json` files; a missing file
             counts as an empty one.
         entities: The entity groups to import, among `ENTITY_GROUPS`.
 
@@ -143,19 +144,19 @@ def import_json_data(db: Session, data_dir: Path, entities: list[str]) -> Import
     }
     for entity in ENTITY_GROUPS:
         if entity in entities:
-            records = _load(data_dir, entity, organization_ids, report)
+            records = _load(json_dir, entity, organization_ids, report)
             importers[entity](db, records, report)
             db.flush()
     return report
 
 
 def _load(
-    data_dir: Path,
+    json_dir: Path,
     entity: str,
     organization_ids: set[uuid.UUID],
     report: ImportReport,
 ) -> list[dict[str, Any]]:
-    path = data_dir / f"{entity}.json"
+    path = json_dir / f"{entity}.json"
     if not path.exists():
         return []
     records = []
@@ -173,6 +174,39 @@ def _load(
             continue
         records.append(raw)
     return records
+
+
+# The API models no longer accept the shapes stored before phases became the only
+# staffing scope, so the import converts them, once.
+def _phased_project(raw: dict[str, Any]) -> dict[str, Any]:
+    if raw.get("phases") or "skill_requirements" not in raw:
+        return raw
+    return {
+        **raw,
+        "phases": legacy_phases(
+            raw["skill_requirements"], raw.get("date_ranges") or []
+        ),
+    }
+
+
+def _phased_assignment(raw: dict[str, Any]) -> dict[str, Any]:
+    if raw.get("phase_id") is not None:
+        return raw
+    return {**raw, "phase_id": LEGACY_PHASE_ID}
+
+
+def _phased_team(raw: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **raw,
+        "members": [
+            {**member, "phase_id": member.get("phase_id") or LEGACY_PHASE_ID}
+            for member in raw.get("members", [])
+        ],
+        "coverage": [
+            {**phase, "phase_id": phase.get("phase_id") or LEGACY_PHASE_ID}
+            for phase in raw.get("coverage", [])
+        ],
+    }
 
 
 def _organization_uuid(organization_id: Any) -> uuid.UUID | None:
@@ -360,7 +394,8 @@ def _import_projects(
     existing = _keys(db, business.Project.organization_id, business.Project.id)
 
     kept: list[Project] = []
-    for project in _validate(Project, "projects", records, report):
+    phased = [_phased_project(raw) for raw in records]
+    for project in _validate(Project, "projects", phased, report):
         organization_id = uuid.UUID(project.organization_id)
         if (organization_id, project.id) in existing:
             report.skipped["projects"] += 1
@@ -426,7 +461,8 @@ def _import_assignments(
     )
     existing = _keys(db, business.Assignment.organization_id, business.Assignment.id)
 
-    for assignment in _validate(Assignment, "assignments", records, report):
+    phased = [_phased_assignment(raw) for raw in records]
+    for assignment in _validate(Assignment, "assignments", phased, report):
         organization_id = uuid.UUID(assignment.organization_id)
         if (organization_id, assignment.id) in existing:
             report.skipped["assignments"] += 1
@@ -462,7 +498,8 @@ def _import_teams(
     project_ids = _keys(db, business.Project.organization_id, business.Project.id)
     existing = _keys(db, business.Team.organization_id, business.Team.id)
 
-    for team in _validate(Team, "teams", records, report):
+    phased = [_phased_team(raw) for raw in records]
+    for team in _validate(Team, "teams", phased, report):
         organization_id = uuid.UUID(team.organization_id)
         if (organization_id, team.id) in existing:
             report.skipped["teams"] += 1

@@ -22,11 +22,8 @@ services:
       target: production
     ports:
       - "8000:8000"
-    volumes:
-      - backend_data:/app/backend/data
     env_file: .env.prod            # DATABASE_URL, JWT_SECRET
     environment:
-      - DATA_DIR=/app/backend/data
       - CORS_ORIGINS=http://localhost
     depends_on:
       postgres:
@@ -49,5 +46,4 @@ services:
       retries: 5
 
 volumes:
-  backend_data:
   postgres_data:

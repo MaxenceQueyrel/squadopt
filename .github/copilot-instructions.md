@@ -58,8 +58,8 @@ squadopt/
 
 ### Backend Application Layer (`backend/`)
 * **API Framework:** FastAPI router endpoints (under `backend/src/api/v1/`) process HTTP requests, convert API models to solver-friendly schemas, and run optimization jobs.
-* **Data Storage:** Persisted locally as JSON flat-files under `backend/data/` (configured with `DATA_DIR`).
-* **Repository Pattern:** Driven by a generic `FileRepository[T]` (`backend/src/api/repositories/file_repository.py`) which isolates JSON reading, serialization, UUID generation, and basic CRUD tasks away from the controllers.
+* **Data Storage:** Postgres (`DATABASE_URL`) through SQLAlchemy, with Alembic migrations; business tables are in `backend/src/api/db/business.py`.
+* **Repository Pattern:** One repository per entity group in `backend/src/api/repositories/` maps between the API's Pydantic models and the rows, on the request's transaction (`Transaction` in `backend/src/api/db/session.py`), keeping SQL away from the controllers.
 
 ### Frontend Client Layer (`frontend/`)
 * **UI/Style:** Implemented using React 19 and Vite. **Note: This project does NOT use Tailwind CSS.** It uses clean, standard vanilla CSS in `src/index.css`.

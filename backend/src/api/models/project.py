@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Any, Self
+from typing import Self
 
 from pydantic import BaseModel, model_validator
 from optimizer.models import (
@@ -9,41 +9,6 @@ from optimizer.models import (
 )
 
 MAX_START_CANDIDATES = 52
-DEFAULT_PHASE_ID = "main"
-
-
-def legacy_phases(
-    skill_requirements: list[dict[str, Any]], date_ranges: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """Converts a pre-phases project's top-level staffing needs into phases.
-
-    Each date range becomes one phase with the same skill requirements, with
-    ids `main`, `main-2`, `main-3`, ... in range order. A project without date
-    ranges becomes a single undated `main` phase.
-
-    Args:
-        skill_requirements: The legacy top-level skill requirements, as JSON.
-        date_ranges: The legacy top-level date ranges, as JSON.
-
-    Returns:
-        The phases, as JSON, ready for `ProjectPhase` validation.
-    """
-    if not date_ranges:
-        return [
-            {
-                "id": DEFAULT_PHASE_ID,
-                "skill_requirements": skill_requirements,
-                "date_range": None,
-            }
-        ]
-    return [
-        {
-            "id": DEFAULT_PHASE_ID if index == 1 else f"{DEFAULT_PHASE_ID}-{index}",
-            "skill_requirements": skill_requirements,
-            "date_range": date_range,
-        }
-        for index, date_range in enumerate(date_ranges, start=1)
-    ]
 
 
 class ProjectBase(BaseModel):
@@ -97,20 +62,6 @@ class ProjectBase(BaseModel):
 class Project(ProjectBase):
     id: str
     organization_id: str
-
-    # Projects stored before phases became the only staffing scope keep their
-    # needs in top-level skill_requirements/date_ranges and have no phases.
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_legacy_scope(cls, data: dict[str, Any]) -> dict[str, Any]:
-        if data.get("phases") or "skill_requirements" not in data:
-            return data
-        return {
-            **data,
-            "phases": legacy_phases(
-                data["skill_requirements"], data.get("date_ranges") or []
-            ),
-        }
 
 
 class ProjectCreate(ProjectBase):

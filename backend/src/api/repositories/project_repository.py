@@ -12,7 +12,7 @@ from api.models.project import Project
 class ProjectRepository:
     """Reads and writes an organization's projects, their phases and excluded tags.
 
-    Keeps `FileRepository`'s interface, on the request's session. Writes flush
+    Works on the request's session. Writes flush
     and never commit: the `Transaction` dependency commits once the handler
     returns. Phases and their skill requirements keep their `position` order; a
     requirement's description comes from the skills catalog.

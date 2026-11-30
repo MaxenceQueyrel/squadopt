@@ -12,7 +12,7 @@ from api.models.person import Person
 class PersonRepository:
     """Reads and writes an organization's people and their skill, tag and affinity links.
 
-    Keeps `FileRepository`'s interface, on the request's session. Writes flush
+    Works on the request's session. Writes flush
     and never commit: the `Transaction` dependency commits once the handler
     returns. A person's skill descriptions come from the skills catalog.
     """
