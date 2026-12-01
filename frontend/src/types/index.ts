@@ -147,6 +147,7 @@ export interface OptimizationRequest {
   project_id: string;
   weights: OptimizationWeights;
   n_alternatives: number; // 0–5 runner-up teams to return after the best one
+  min_difference: number; // 1–5 (phase, person) picks each alternative must drop from every earlier team
 }
 
 // A ranked runner-up team; not persisted until promoted via teamsApi.create.

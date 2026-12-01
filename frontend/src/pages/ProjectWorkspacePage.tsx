@@ -53,7 +53,14 @@ import {
 import { assignmentsApi, errorMessage, projectsApi, teamsApi } from "@/services/api";
 import { knownSkillIds, useAppStore } from "@/store";
 import { useAuthStore } from "@/store/authStore";
-import type { Assignment, OptimizationResponse, Project, Team, TeamProposal } from "@/types";
+import type {
+  Assignment,
+  OptimizationRequest,
+  OptimizationResponse,
+  Project,
+  Team,
+  TeamProposal,
+} from "@/types";
 
 // On the same 0–5 scale as the score (a share of max_score) rather than relative to the best
 // score: the best score can be zero or negative (negative affinities), while max_score is
@@ -104,6 +111,7 @@ export default function ProjectWorkspacePage() {
   const [editing, setEditing] = useState(false);
   const [optimizing, setOptimizing] = useState(false);
   const [result, setResult] = useState<OptimizationResponse | null>(null);
+  const [resultRequest, setResultRequest] = useState<OptimizationRequest | null>(null);
   const [showAlternatives, setShowAlternatives] = useState(false);
   // A start picked in the strip other than the optimizer's; null shows the best team.
   const [selectedStart, setSelectedStart] = useState<string | null>(null);
@@ -460,6 +468,14 @@ export default function ProjectWorkspacePage() {
                         plannedStart={span?.start ?? null}
                         onApply={() => applyTeam(result.best.id)}
                       />
+                      {resultRequest &&
+                        result.alternatives.length < resultRequest.n_alternatives && (
+                          <AlternativesShortfall
+                            found={result.alternatives.length}
+                            requested={resultRequest.n_alternatives}
+                            minDifference={resultRequest.min_difference}
+                          />
+                        )}
                       {result.alternatives.length > 0 && (
                         <div style={{ marginTop: "0.75rem" }}>
                           <Button
@@ -553,9 +569,10 @@ export default function ProjectWorkspacePage() {
       {optimizing && (
         <OptimizationPanel
           project={project}
-          onResult={(response) => {
+          onResult={(response, request) => {
             if (shownProjectId.current !== project.id) return;
             setResult(response);
+            setResultRequest(request);
             setShowAlternatives(false);
             setSelectedStart(null);
             setSavedProposalIds({});
@@ -614,6 +631,26 @@ function Banner({ children, actions }: { children: ReactNode; actions?: ReactNod
       <p style={{ flex: "1 1 20rem", margin: 0, lineHeight: 1.5 }}>{children}</p>
       {actions && <div style={{ display: "flex", flexWrap: "wrap", gap: "0.6rem" }}>{actions}</div>}
     </Card>
+  );
+}
+
+// The solver only returns teams that drop at least minDifference of every earlier team's
+// picks, so a tight pool runs out before the requested count.
+function AlternativesShortfall({
+  found,
+  requested,
+  minDifference,
+}: {
+  found: number;
+  requested: number;
+  minDifference: number;
+}) {
+  return (
+    <p style={{ margin: "0.75rem 0 0", fontSize: "0.88rem", color: colors.muted }}>
+      Only {found} of {requested} alternatives differ by at least {minDifference}{" "}
+      {minDifference === 1 ? "person" : "people"}.
+      {minDifference > 1 && " Lower “Swap at least” in the optimization panel to see closer teams."}
+    </p>
   );
 }
 

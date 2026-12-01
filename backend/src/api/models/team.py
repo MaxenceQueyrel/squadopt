@@ -61,6 +61,7 @@ class OptimizationRequest(BaseModel):
     project_id: str
     weights: AssignmentWeights = AssignmentWeights()
     n_alternatives: int = Field(default=2, ge=0, le=5)
+    min_difference: int = Field(default=2, ge=1, le=5)
 
 
 # The API counterpart of optimizer.models.StartCandidate: its team is a TeamProposal,

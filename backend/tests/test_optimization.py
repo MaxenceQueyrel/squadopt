@@ -91,6 +91,36 @@ def test_solve_rejects_out_of_range_n_alternatives(
     assert response.status_code == 422
 
 
+def test_solve_defaults_to_alternatives_dropping_two_people(
+    client, org_headers, project_id
+):
+    body = _solve(client, org_headers, project_id, n_alternatives=5).json()
+
+    assert len(body["alternatives"]) == 2
+
+
+def test_solve_with_min_difference_one_returns_more_alternatives(
+    client, org_headers, project_id
+):
+    body = _solve(
+        client, org_headers, project_id, n_alternatives=5, min_difference=1
+    ).json()
+
+    teams = [body["best"], *body["alternatives"]]
+    assert len(body["alternatives"]) == 5
+    member_sets = [frozenset(m["person_id"] for m in t["members"]) for t in teams]
+    assert len(set(member_sets)) == len(teams)
+
+
+@pytest.mark.parametrize("min_difference", [0, 6])
+def test_solve_rejects_out_of_range_min_difference(
+    client, org_headers, project_id, min_difference
+):
+    response = _solve(client, org_headers, project_id, min_difference=min_difference)
+
+    assert response.status_code == 422
+
+
 def test_promoting_a_proposal_creates_a_team(client, org_headers, project_id):
     proposal = _solve(client, org_headers, project_id).json()["alternatives"][0]
 
@@ -396,6 +426,25 @@ def test_solve_with_window_scans_weekly_starts(client, org_headers, project_id):
     assert all(a["start_date"] == WEEK_1["start"] for a in body["alternatives"])
     saved = client.get(f"/api/v1/teams/{body['best']['id']}", headers=org_headers)
     assert saved.json()["start_date"] == WEEK_1["start"]
+
+
+def test_solve_with_window_passes_min_difference(client, org_headers, project_id):
+    project = client.get(f"/api/v1/projects/{project_id}", headers=org_headers).json()
+    client.put(
+        f"/api/v1/projects/{project_id}",
+        json={
+            **project,
+            "phases": [{**project["phases"][0], "date_range": WEEK_1}],
+            "start_window": WINDOW,
+        },
+        headers=org_headers,
+    )
+
+    body = _solve(
+        client, org_headers, project_id, n_alternatives=5, min_difference=1
+    ).json()
+
+    assert len(body["alternatives"]) == 5
 
 
 def test_solve_with_window_skips_infeasible_starts(client, org_headers, monkeypatch):
