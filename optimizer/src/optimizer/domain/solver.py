@@ -28,23 +28,12 @@ class InfeasibleAssignmentError(ValueError):
         super().__init__(f"Could not staff project '{project_id}': {causes or 'no feasible assignment'}.")
 
 
-class InfeasiblePortfolioError(InfeasibleAssignmentError):
-    """Raised when the hard constraints of a portfolio solve admit no set of teams.
+class SolverError(RuntimeError):
+    """Raised when the solver fails, or runs out of time before finding any solution.
 
-    It is an InfeasibleAssignmentError whose ``project_id`` and ``conflicts`` are those
-    of the first infeasible project, so a handler written for a single project still
-    gets a coherent error; ``project_errors`` holds every infeasible project.
-
-    Attributes:
-        project_errors: One error per infeasible project, in input order, each with that
-            project's conflicts.
+    Unlike InfeasibleAssignmentError, it doesn't mean the project can't be staffed:
+    the same input may solve with a longer time limit.
     """
-
-    def __init__(self, project_errors: list[InfeasibleAssignmentError]) -> None:
-        self.project_errors = project_errors
-        self.project_id = project_errors[0].project_id
-        self.conflicts = project_errors[0].conflicts
-        ValueError.__init__(self, " ".join(str(error) for error in project_errors))
 
 
 class AssignmentSolverPort(ABC):
@@ -75,6 +64,7 @@ class AssignmentSolverPort(ABC):
 
         Raises:
             InfeasibleAssignmentError: If no feasible assignment exists at all.
+            SolverError: If the solver fails or finds no solution within its time limit.
         """
 
     @abstractmethod
@@ -104,10 +94,12 @@ class AssignmentSolverPort(ABC):
         Returns:
             The optimum first, then alternatives in non-increasing score order. Holds at
             most ``1 + n_alternatives`` results, fewer when the constraints admit fewer
-            distinct teams. ``max_score`` is identical across the pool.
+            distinct teams or the solver finds no further one within its time limit.
+            ``max_score`` is identical across the pool.
 
         Raises:
             InfeasibleAssignmentError: If no feasible assignment exists at all.
+            SolverError: If the solver fails or finds no first team within its time limit.
         """
 
     @abstractmethod
@@ -148,6 +140,8 @@ class AssignmentSolverPort(ABC):
             ValueError: If no phase of the project has a date range to shift.
             InfeasibleAssignmentError: If every candidate start is infeasible; carries the
                 conflicts of the earliest candidate.
+            SolverError: If the solver fails or finds no solution within its time limit at
+                any candidate start.
         """
 
     @abstractmethod
@@ -176,4 +170,7 @@ class AssignmentSolverPort(ABC):
         Returns:
             A PortfolioResult with one AssignmentResult per project, in input order, each
             with its own score, max_score, coverage and fully_covered.
+
+        Raises:
+            SolverError: If the solver fails or finds no solution within its time limit.
         """

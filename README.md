@@ -388,6 +388,8 @@ The need is sized to what the pool can staff, so a single-project solve is not e
 
 A portfolio solve can't be infeasible: staffing nothing meets every one of its constraints.
 
+A solver failure is not infeasibility. Each CBC call has a 10 s time limit and a 1e-5 relative gap. A call that times out with a feasible solution uses the best one found. If CBC fails or times out before finding any solution, the solver raises `SolverError`, and `/solve` and `/solve-batch` return **503** with the solver's message instead of a 409 with conflicts. When the optimum is found but the search for an alternative times out, `/solve` returns the teams found so far.
+
 ---
 
 ## License

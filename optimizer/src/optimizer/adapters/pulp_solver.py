@@ -23,7 +23,7 @@ from optimizer.objectives import compute_skill_scores
 from optimizer.constraints import feasible_people
 from optimizer.availability import effective_availability
 from optimizer.coverage import compute_coverage
-from optimizer.domain.solver import AssignmentSolverPort, InfeasibleAssignmentError
+from optimizer.domain.solver import AssignmentSolverPort, InfeasibleAssignmentError, SolverError
 from optimizer.grid import ALLOCATION_STEP, STEPS_PER_FTE, floor_to_steps
 from optimizer.schedule import schedule_anchor, shift_project
 
@@ -34,6 +34,11 @@ MAX_AFFINITY = 5.0  # matches the documented bound on PersonInput.affinities
 # overrides quality.
 HEADCOUNT_PENALTY = 1e-3
 START_STEP = timedelta(weeks=1)
+# Per CBC call. On a timeout CBC returns the best solution found so far, if any.
+SOLVER_TIME_LIMIT_SECONDS = 10
+# On objectives up to about 100 this leaves less than HEADCOUNT_PENALTY on the table,
+# so stopping within the gap never trades away the headcount tie-break.
+SOLVER_GAP_REL = 1e-5
 
 # days[person_id][skill_id]: allocation steps (days per week) a candidate gives to a
 # required skill. Only skills the person qualifies for have an entry.
@@ -43,6 +48,22 @@ type Phase = tuple[ProjectPhase, list[PersonInput], dict[str, pulp.LpVariable], 
 # (person_id, scope indices, cap): the person's day-steps over those scopes, all active
 # during one period, must not exceed cap.
 type Coupling = tuple[str, list[int], int]
+
+
+def _solve(model: pulp.LpProblem) -> bool:
+    # True when a solution is available, False when CBC proved the model infeasible.
+    try:
+        model.solve(pulp.PULP_CBC_CMD(msg=False, timeLimit=SOLVER_TIME_LIMIT_SECONDS, gapRel=SOLVER_GAP_REL))
+    except pulp.PulpSolverError as exc:
+        raise SolverError(f"CBC failed on model '{model.name}': {exc}") from exc
+    if model.status == pulp.LpStatusInfeasible:
+        return False
+    if model.sol_status not in (pulp.LpSolutionOptimal, pulp.LpSolutionIntegerFeasible):
+        raise SolverError(
+            f"CBC found no solution for model '{model.name}' within {SOLVER_TIME_LIMIT_SECONDS}s "
+            f"(status: {pulp.LpStatus[model.status]})."
+        )
+    return True
 
 
 class PuLPTeamAssignmentSolver(AssignmentSolverPort):
@@ -81,8 +102,13 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
 
         pool = []
         while True:
-            model.solve(pulp.PULP_CBC_CMD(msg=False))
-            if pulp.LpStatus[model.status] != "Optimal":
+            try:
+                solved = _solve(model)
+            except SolverError:
+                if not pool:
+                    raise
+                break  # an alternative the solver can't find in time is dropped, not the optimum
+            if not solved:
                 if not pool:
                     raise InfeasibleAssignmentError(project.id, self._diagnose(phases, need_per_phase, weights))
                 break  # the cuts exclude every remaining team
@@ -209,7 +235,8 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         # optimum, so every stage is feasible.
         for stage, objective in enumerate(stages):
             model.setObjective(objective)
-            model.solve(pulp.PULP_CBC_CMD(msg=False))
+            if not _solve(model):
+                raise SolverError(f"CBC reported stage {stage} of the always-feasible portfolio model as infeasible.")
             if stage < len(tier_steps):
                 model += objective >= round(pulp.value(objective))
 
@@ -271,10 +298,12 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
             for k in range(len(phases) - 1):
                 days_curr = phases[k][3]
                 days_next = phases[k + 1][3]
-                for person_id in days_curr.keys() & days_next.keys():
-                    retained = pulp.LpVariable(f"h_{prefix}{k}_{person_id}", lowBound=0)
-                    model += retained <= ALLOCATION_STEP * pulp.lpSum(days_curr[person_id].values())
-                    model += retained <= ALLOCATION_STEP * pulp.lpSum(days_next[person_id].values())
+                for n, person in enumerate(people):
+                    if person.id not in days_curr or person.id not in days_next:
+                        continue
+                    retained = pulp.LpVariable(f"h_{prefix}{k}_{n}", lowBound=0)
+                    model += retained <= ALLOCATION_STEP * pulp.lpSum(days_curr[person.id].values())
+                    model += retained <= ALLOCATION_STEP * pulp.lpSum(days_next[person.id].values())
                     objective_terms.append(weights.handover * retained)
 
         return phases, need_per_phase, objective_terms, headcount
@@ -373,8 +402,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         model = pulp.LpProblem("feasibility", pulp.LpMaximize)
         _, _, terms, _ = self._build_phase(model, "0", phase, candidates, weights, need, staff_exactly=True)
         model += pulp.lpSum(terms)
-        model.solve(pulp.PULP_CBC_CMD(msg=False))
-        return pulp.LpStatus[model.status] == "Optimal"
+        return _solve(model)
 
     def _max_project_score(self, need_per_phase: list[int], weights: AssignmentWeights) -> float:
         need_fte = [need / STEPS_PER_FTE for need in need_per_phase]
@@ -435,7 +463,8 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         if not all_days:
             return 0
         model += pulp.lpSum(all_days)
-        model.solve(pulp.PULP_CBC_CMD(msg=False))
+        if not _solve(model):
+            raise SolverError("CBC reported the always-feasible capacity model as infeasible.")
         return round(sum(d.value() for d in all_days))
 
     def _build_phase(
@@ -466,7 +495,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         """
         scores = compute_skill_scores(phase, candidates, weights)
         days, fills = self._add_allocations(model, prefix, phase, candidates)
-        x = {p.id: pulp.LpVariable(f"x_{prefix}_{p.id}", cat="Binary") for p in candidates}
+        x = {p.id: pulp.LpVariable(f"x_{prefix}_{i}", cat="Binary") for i, p in enumerate(candidates)}
         # A person is selected exactly when they fill at least one skill.
         for person_id, person_fills in fills.items():
             model += x[person_id] <= pulp.lpSum(person_fills.values())
@@ -496,15 +525,15 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         if weights.chemistry > 0:
             shared_fte = {p.id: [] for p in candidates}
             for i, p_i in enumerate(candidates):
-                for p_j in candidates[i + 1 :]:
+                for j, p_j in enumerate(candidates[i + 1 :], start=i + 1):
                     affinity = p_i.affinities.get(p_j.id, 0.0)
                     if affinity > 0 and need > STEPS_PER_FTE:
-                        w = pulp.LpVariable(f"w_{prefix}_{p_i.id}_{p_j.id}", lowBound=0)
+                        w = pulp.LpVariable(f"w_{prefix}_{i}_{j}", lowBound=0)
                         shared_fte[p_i.id].append(w)
                         shared_fte[p_j.id].append(w)
                         objective_terms.append(weights.chemistry * affinity * w)
                     elif affinity < 0:
-                        z = pulp.LpVariable(f"z_{prefix}_{p_i.id}_{p_j.id}", lowBound=0)
+                        z = pulp.LpVariable(f"z_{prefix}_{i}_{j}", lowBound=0)
                         model += z >= x[p_i.id] + x[p_j.id] - 1
                         objective_terms.append(weights.chemistry * affinity * z)
             for person_id, pair_vars in shared_fte.items():

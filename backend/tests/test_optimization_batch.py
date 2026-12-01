@@ -1,8 +1,8 @@
 import pytest
 
 from api.v1 import optimization as optimization_module
-from optimizer.domain.solver import InfeasibleAssignmentError, InfeasiblePortfolioError
-from optimizer.models import InfeasibilityReason, PhaseConflict, Seniority
+from optimizer.domain.solver import SolverError
+from optimizer.models import Seniority
 from tests.conftest import ONE_FTE_NEED, create_org, one_phase, register_and_login
 
 
@@ -224,38 +224,23 @@ def test_project_with_an_unknown_priority_is_rejected(client, org_headers):
     assert response.status_code == 422
 
 
-def test_solve_batch_returns_409_listing_only_the_infeasible_projects(
+def test_solve_batch_returns_503_when_the_solver_fails(
     client, org_headers, monkeypatch
 ):
-    # A portfolio solve staffs each phase at most to its need, so no real batch is
-    # infeasible; the 409 path is exercised by making the solver raise.
     _create_person(client, org_headers, "Alice")
-    feasible = _create_project(client, org_headers, "A")
-    infeasible = _create_project(client, org_headers, "B")
-    conflict = PhaseConflict(
-        phase_id="main",
-        reason=InfeasibilityReason.FTE_NOT_REACHABLE,
-        required_fte=1.0,
-        need_fte=1.0,
+    project_ids = [_create_project(client, org_headers, name) for name in ("A", "B")]
+
+    def raise_solver_error(*args, **kwargs):
+        raise SolverError("CBC found no solution within 10s.")
+
+    monkeypatch.setattr(
+        optimization_module.solver, "solve_portfolio", raise_solver_error
     )
 
-    def raise_infeasible(*args, **kwargs):
-        raise InfeasiblePortfolioError(
-            [InfeasibleAssignmentError(infeasible, [conflict])]
-        )
+    response = _solve_batch(client, org_headers, project_ids)
 
-    monkeypatch.setattr(optimization_module.solver, "solve_portfolio", raise_infeasible)
-
-    response = _solve_batch(client, org_headers, [feasible, infeasible])
-
-    assert response.status_code == 409
-    detail = response.json()["detail"]
-    assert detail["message"]
-    assert [project["project_id"] for project in detail["projects"]] == [infeasible]
-    assert detail["projects"][0]["message"]
-    assert [c["reason"] for c in detail["projects"][0]["conflicts"]] == [
-        "fte_not_reachable"
-    ]
+    assert response.status_code == 503
+    assert "CBC found no solution" in response.json()["detail"]
     assert client.get("/api/v1/teams/", headers=org_headers).json() == []
 
 
