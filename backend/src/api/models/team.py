@@ -112,18 +112,6 @@ class BatchOptimizationResponse(BaseModel):
     ignored_start_window_project_ids: list[str] = []
 
 
-class BatchInfeasibilityDetail(BaseModel):
-    """The `detail` body of a 409 returned when a batch solve admits no set of teams.
-
-    Attributes:
-        message: Human-readable summary of the failure.
-        projects: One entry per infeasible project, in request order.
-    """
-
-    message: str
-    projects: list[InfeasibilityDetail]
-
-
 class ApplyBatchRequest(BaseModel):
     team_ids: list[str] = Field(min_length=1)
 

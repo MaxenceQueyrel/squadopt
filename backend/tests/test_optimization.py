@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from api.v1 import optimization as optimization_module
-from optimizer.domain.solver import InfeasibleAssignmentError
+from optimizer.domain.solver import InfeasibleAssignmentError, SolverError
 from optimizer.models import InfeasibilityReason, PhaseConflict, Seniority
 from tests.conftest import ONE_FTE_NEED, one_phase
 
@@ -367,6 +367,35 @@ def test_solve_returns_409_with_conflicts_when_no_team_is_feasible(
         (c["phase_id"], c["reason"], c["required_fte"], c["need_fte"])
         for c in detail["conflicts"]
     ] == [("main", "fte_not_reachable", 1.0, 1.0)]
+    assert client.get("/api/v1/teams/", headers=org_headers).json() == []
+
+
+def test_solve_returns_503_when_the_solver_fails(
+    client, org_headers, project_id, monkeypatch
+):
+    def raise_solver_error(*args, **kwargs):
+        raise SolverError("CBC found no solution within 10s.")
+
+    monkeypatch.setattr(optimization_module.solver, "solve_pool", raise_solver_error)
+
+    response = _solve(client, org_headers, project_id)
+
+    assert response.status_code == 503
+    assert "CBC found no solution" in response.json()["detail"]
+    assert client.get("/api/v1/teams/", headers=org_headers).json() == []
+
+
+def test_solve_rejects_a_completed_project(client, org_headers):
+    project = client.post(
+        "/api/v1/projects/",
+        json={"name": "Done", "phases": one_phase(), "completed_at": "2026-10-01"},
+        headers=org_headers,
+    ).json()
+
+    response = _solve(client, org_headers, project["id"])
+
+    assert response.status_code == 422
+    assert "completed" in response.json()["detail"]
     assert client.get("/api/v1/teams/", headers=org_headers).json() == []
 
 
