@@ -1,3 +1,4 @@
+import itertools
 from datetime import date
 
 import pytest
@@ -181,6 +182,24 @@ def test_availability_left_by_assignments_is_floored_to_the_grid(solver, project
     people[0].assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 31), ratio=0.5)]
     result = solver.solve(project, people, PERF_ONLY)
     assert _allocations(result) == pytest.approx({"p1": 0.4, "p2": 0.6})
+
+
+def test_assignment_is_subtracted_from_window_ratio(solver, project, people):
+    project.phases[0].date_range = SPAN
+    project.phases[0].skill_requirements = [_python(max_people=2)]
+    people[0].availability_windows = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 31), ratio=0.6)]
+    people[0].assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 31), ratio=0.4)]
+    result = solver.solve(project, people, PERF_ONLY)
+    assert _allocations(result) == pytest.approx({"p1": 0.2, "p2": 0.8})
+
+
+def test_assignment_filling_the_window_ratio_excludes_person(solver, project, people):
+    project.phases[0].date_range = SPAN
+    project.phases[0].skill_requirements = [_python(max_people=2)]
+    people[0].availability_windows = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 31), ratio=0.6)]
+    people[0].assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 31), ratio=0.6)]
+    result = solver.solve(project, people, PERF_ONLY)
+    assert _allocations(result) == {"p2": 1.0}
 
 
 def test_phases_produce_tagged_members_and_summed_score(solver, people):
@@ -409,6 +428,27 @@ def test_chemistry_does_not_reward_adding_people(solver):
     result = solver.solve(project, candidates, weights)
     assert _allocations(result).keys() == {"a", "b"}
     assert result.score == pytest.approx(result.max_score)
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations(["x", "y", "z"])))
+def test_one_way_affinities_do_not_depend_on_candidate_order(solver, order):
+    # Pair affinities are the mean of both directions: x-y is (-5 + 3) / 2 = -1,
+    # y-z is (0 + 4) / 2 = 2 and x-z is 0, so {y, z} is the only best team.
+    affinities = {"x": {"y": -5.0}, "y": {"x": 3.0}, "z": {"y": 4.0}}
+    candidates = [
+        PersonInput(
+            id=person_id,
+            seniority=Seniority.SENIOR,
+            skills=[SkillLevel(id="python", level=4)],
+            affinities=affinities[person_id],
+        )
+        for person_id in order
+    ]
+    project = _single(_python(fte=2.0, max_people=2))
+    weights = AssignmentWeights(performance=0.0, growth=0.0, cost=0.0, chemistry=1.0)
+    result = solver.solve(project, candidates, weights)
+    assert _allocations(result) == pytest.approx({"y": 1.0, "z": 1.0})
+    assert result.score == pytest.approx(2.0)
 
 
 def test_single_fte_is_not_split_between_friends(solver, people):

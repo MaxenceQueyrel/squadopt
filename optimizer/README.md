@@ -64,10 +64,10 @@ optimizer/
 
 `PuLPTeamAssignmentSolver.solve()` takes a project, a list of candidates, and weights, and returns the optimal assignment as an `AssignmentResult`.
 
-1. **Feasibility filter** (`constraints.feasible_people`) — drops anyone whose effective availability over the project's date range, floored to the grid, is below one step (0.2 FTE).
-2. **Per-share scores** (`objectives.compute_skill_scores`) — for each (person, required skill): the person's level in that skill over 5, whether the skill is a growth target or a preference, and the seniority-based cost.
+1. **Feasibility filter** (`constraints.feasible_people`) — drops anyone whose effective availability over the project's date range, floored to the grid, is below one step (0.2 FTE). Each day's availability is the covering window's ratio (or the working-pattern ratio) minus the load committed on other projects, floored at 0; vacations give 0.
+2. **Per-share scores** (`objectives.compute_skill_scores`) — for each (person, required skill): the person's level in that skill over 5, whether the skill is a growth target or a preference, and the seniority-based cost term (junior 1, mid 2/3, senior 1/3, lead 0).
 3. **Need** — each skill's `fte`, capped by what its qualified people can supply (availability, `max_people`), computed jointly by a small MILP because one person's availability may be claimed by several skills. A short supply becomes partial coverage, not an error.
-4. **MILP build** — per (person, skill) integer day counts `d ∈ {0..5}` (share = 0.2·d), created only for people at or above the skill's `min_level`, with a binary "fills this skill" flag counted against `max_people`. Each person's days stay within their floored availability, a binary selection variable links to the skills they fill, and the days sum to the need. Chemistry (shared FTE capped by each person's total) is added on top.
+4. **MILP build** — per (person, skill) integer day counts `d ∈ {0..5}` (share = 0.2·d), created only for people at or above the skill's `min_level`, with a binary "fills this skill" flag counted against `max_people`. Each person's days stay within their floored availability, a binary selection variable links to the skills they fill, and the days sum to the need. Chemistry (shared FTE capped by each person's total) is added on top; a pair's affinity is the mean of both people's one-way entries, a missing entry counting as 0, so candidate order never changes the result.
 5. **Solve** — `pulp.PULP_CBC_CMD` maximises the objective, minus a tiny per-person and per-share headcount penalty that prefers fewer, fuller allocations. Every CBC call goes through one helper, `_solve`, with a time limit (`SOLVER_TIME_LIMIT_SECONDS`, 10 s per call) and a small relative gap (`SOLVER_GAP_REL`, 1e-5, small enough to keep the headcount tie-break). A call that times out with a feasible solution uses the best one found. A CBC failure, or a timeout with no solution, raises `SolverError`, which is distinct from `InfeasibleAssignmentError`.
 6. **Phased projects** — if the project defines `phases`, they are solved jointly in a single MILP; with a `handover` weight > 0 the FTE a person keeps across consecutive phases is rewarded.
 
@@ -96,12 +96,31 @@ See the root README for the full formulation of each term.
 
 ```python
 from optimizer.adapters.pulp_solver import PuLPTeamAssignmentSolver
-from optimizer.models import ProjectInput, PersonInput, AssignmentWeights, SkillRequirement
+from optimizer.models import (
+    AssignmentWeights,
+    PersonInput,
+    ProjectInput,
+    ProjectPhase,
+    Seniority,
+    SkillLevel,
+    SkillRequirement,
+)
+
+project = ProjectInput(
+    id="proj",
+    phases=[
+        ProjectPhase(id="main", skill_requirements=[SkillRequirement(id="python", min_level=3, fte=1.4, max_people=2)])
+    ],
+)
+people = [
+    PersonInput(id="alice", seniority=Seniority.SENIOR, skills=[SkillLevel(id="python", level=5)]),
+    PersonInput(id="bob", seniority=Seniority.JUNIOR, skills=[SkillLevel(id="python", level=3)], working_days_per_week=3),
+]
 
 solver = PuLPTeamAssignmentSolver()
 result = solver.solve(
-    project=ProjectInput(id="proj", skill_requirements=[SkillRequirement(id="python", min_level=3, fte=1.4)]),
-    people=[PersonInput(...), ...],
+    project=project,
+    people=people,
     weights=AssignmentWeights(performance=0.5, chemistry=0.2, growth=0.2, cost=0.1),
 )
 print(result.members)   # list[AssignedMember], each with skill_allocations

@@ -139,7 +139,7 @@ export interface OptimizationWeights {
   performance: number; // skill fit & seniority
   chemistry: number; // pairwise affinity
   growth: number; // learning opportunities
-  cost: number; // avoid over-qualification
+  cost: number; // favour junior people
   handover: number; // keep people across consecutive phases
 }
 

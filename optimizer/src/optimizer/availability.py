@@ -21,10 +21,11 @@ def effective_availability(
 ) -> float:
     """Computes the person's availability ratio over a phase's calendar span.
 
-    Each day's ratio is resolved in precedence order: a day inside person.vacations is
-    0; otherwise the minimum ratio of the person.availability_windows covering it;
-    otherwise the base ratio from the working pattern minus the summed ratios of the
-    overlapping assignments, floored at 0.
+    Each day's ratio is resolved as follows: a day inside person.vacations is 0;
+    otherwise the day's capacity is the minimum ratio of the
+    person.availability_windows covering it, or the base ratio from the working
+    pattern when no window covers it, minus the summed ratios of the overlapping
+    assignments, floored at 0.
 
     Args:
         person: The candidate person, with their working pattern, vacations and
@@ -32,7 +33,7 @@ def effective_availability(
         date_range: The span to average over, e.g. a phase's date_range. None means no
             date constraint.
         assignments: The person's active project commitments, as date-ranged ratios of
-            FTE, subtracted from the base ratio on days no vacation or window covers.
+            FTE, subtracted from the day's capacity on days no vacation covers.
 
     Returns:
         The day-weighted average of the daily ratios across date_range. If date_range
@@ -48,17 +49,18 @@ def daily_availability(
 ) -> list[tuple[date, date, float]]:
     """Breaks a date range down into contiguous segments of constant availability ratio.
 
-    Each day's ratio is resolved in precedence order: a day inside person.vacations is
-    0; otherwise the minimum ratio of the person.availability_windows covering it;
-    otherwise the base ratio from the working pattern minus the summed ratios of the
-    overlapping assignments, floored at 0.
+    Each day's ratio is resolved as follows: a day inside person.vacations is 0;
+    otherwise the day's capacity is the minimum ratio of the
+    person.availability_windows covering it, or the base ratio from the working
+    pattern when no window covers it, minus the summed ratios of the overlapping
+    assignments, floored at 0.
 
     Args:
         person: The candidate person, with their working pattern, vacations and
             availability windows.
         date_range: The date range to break down (e.g. a phase's date_range).
         assignments: The person's active project commitments, as date-ranged ratios of
-            FTE, subtracted from the base ratio on days no vacation or window covers.
+            FTE, subtracted from the day's capacity on days no vacation covers.
 
     Returns:
         A list of (segment_start, segment_end, ratio) tuples, both bounds inclusive, that
@@ -117,11 +119,12 @@ def _segments(
         active_windows = [ratio for s, e, ratio in clipped_windows if s <= seg_start and e >= seg_end]
         if on_vacation:
             ratio = 0.0
-        elif active_windows:
-            ratio = min(active_windows)
         else:
+            # A window sets the working pattern for its days; load already committed
+            # elsewhere still comes out of it.
+            capacity = min(active_windows) if active_windows else base_ratio
             active_assignments = [ratio for s, e, ratio in clipped_assignments if s <= seg_start and e >= seg_end]
-            ratio = max(base_ratio - sum(active_assignments), 0.0)
+            ratio = max(capacity - sum(active_assignments), 0.0)
         segments.append((seg_start, seg_end, ratio))
 
     return segments

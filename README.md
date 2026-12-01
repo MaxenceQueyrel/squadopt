@@ -261,7 +261,7 @@ Because of the grid, 1 FTE across two people is 0.8 + 0.2 or 0.6 + 0.4, never 0.
 | $l_{ik}$ | Person $i$'s proficiency in skill $k$, from 0 to 5 (0 if absent) |
 | $c_i$ | Person $i$'s cost efficiency from seniority: junior 1, mid 2/3, senior 1/3, lead 0 |
 | $G_i,\, R_i$ | Skill IDs person $i$ wants to grow in, and prefers to work on |
-| $a_{ij}$ | Affinity between persons $i$ and $j$, in $[-5, +5]$ |
+| $a_{ij}$ | Affinity between persons $i$ and $j$, in $[-5, +5]$: the mean of both directions (see [Constraints](#constraints)) |
 | $N$ | Steps the scope must staff (see [Need](#need)) |
 | $w_\text{perf},\, w_\text{chem},\, w_\text{grow},\, w_\text{cost},\, w_\text{pref},\, w_\text{hand}$ | Objective weights in $[0, 1]$ (defaults 0.25, 0.25, 0.25, 0.25, 0, 0) |
 | $\varepsilon$ | Headcount tie-break, $10^{-3}$ |
@@ -320,7 +320,7 @@ Total positive chemistry is therefore bounded by $N/10$ FTE and saturates at the
 
 $$z_{ij} \geq x_i + x_j - 1$$
 
-$a_{ij}$ is read from the affinities of whichever of the two persons comes first in the candidate list.
+Affinities are stored per person and can be one-way, so a pair's $a_{ij}$ is the mean of both directions, $(\text{aff}_i(j) + \text{aff}_j(i)) / 2$, where a missing entry counts as 0. It is symmetric, so the result doesn't depend on candidate order, and it stays within $[-5, +5]$.
 
 ### Need
 
@@ -336,11 +336,13 @@ Availability is the day-weighted average of the person's daily ratio over the sc
 
 $$\text{avail}_i = \frac{\displaystyle\sum_{d \in \mathcal{D}} \text{ratio}_i(d)}{|\mathcal{D}|}$$
 
-where $\mathcal{D}$ is the days of the scope's date range, and $\text{ratio}_i(d)$ is resolved in order:
+where $\mathcal{D}$ is the days of the scope's date range, and $\text{ratio}_i(d)$ is resolved as follows:
 
 1. 0 on the person's `vacations` days;
-2. otherwise the lowest ratio of the `availability_windows` covering $d$;
-3. otherwise the base ratio $\min(\text{working\_days\_per\_week} / 5,\, 1)$ minus the person's committed assignments on other projects that day, floored at 0.
+2. otherwise the day's capacity is the lowest ratio of the `availability_windows` covering $d$, or the base ratio $\min(\text{working\_days\_per\_week} / 5,\, 1)$ when no window covers it;
+3. the person's committed assignments on other projects that day are subtracted from that capacity, floored at 0: $\max(\text{capacity}_i(d) - \text{committed}_i(d),\, 0)$.
+
+A window describes the person's working pattern (a part-time stint, say), so it replaces the base ratio but never hides load already committed elsewhere.
 
 A scope without dates uses the base ratio.
 
