@@ -16,7 +16,7 @@ const WEIGHT_KEYS: { key: keyof OptimizationWeights; label: string; description:
   { key: "performance", label: "Performance", description: "Skill fit & seniority" },
   { key: "chemistry", label: "Chemistry", description: "Pairwise affinity between members" },
   { key: "growth", label: "Growth", description: "Learning opportunities" },
-  { key: "cost", label: "Cost Efficiency", description: "Avoid over-qualification" },
+  { key: "cost", label: "Cost Efficiency", description: "Favour junior people" },
   {
     key: "handover",
     label: "Handover",

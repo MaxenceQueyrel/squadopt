@@ -117,7 +117,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
                 (phase.id, p.id, x[p.id], days[p.id])
                 for phase, candidates, x, days in phases
                 for p in candidates
-                if x[p.id].value() == 1
+                if x[p.id].value() > 0.5
             ]
             members = [
                 self._member(phase_id, person_id, person_days) for phase_id, person_id, _, person_days in selected
@@ -246,7 +246,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
                 self._member(phase.id, p.id, days[p.id])
                 for phase, candidates, x, days in phases
                 for p in candidates
-                if x[p.id].value() == 1
+                if x[p.id].value() > 0.5
             ]
             results.append(
                 self._result(
@@ -522,11 +522,14 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         # person with no pairs at all, so it earns no bonus; otherwise friends would be
         # rewarded for splitting it. Negative affinity is friction that doesn't shrink
         # with a part-time share, so it is penalised whenever both are selected.
+        # Affinities can be one-way, so a pair uses the mean of both directions, a
+        # missing entry counting as 0, which keeps the result independent of candidate
+        # order and within MAX_AFFINITY.
         if weights.chemistry > 0:
             shared_fte = {p.id: [] for p in candidates}
             for i, p_i in enumerate(candidates):
                 for j, p_j in enumerate(candidates[i + 1 :], start=i + 1):
-                    affinity = p_i.affinities.get(p_j.id, 0.0)
+                    affinity = (p_i.affinities.get(p_j.id, 0.0) + p_j.affinities.get(p_i.id, 0.0)) / 2
                     if affinity > 0 and need > STEPS_PER_FTE:
                         w = pulp.LpVariable(f"w_{prefix}_{i}_{j}", lowBound=0)
                         shared_fte[p_i.id].append(w)

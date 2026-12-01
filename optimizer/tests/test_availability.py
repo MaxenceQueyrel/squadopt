@@ -176,17 +176,38 @@ def test_daily_availability_assignment_reduction_floors_at_zero():
     ]
 
 
-def test_daily_availability_window_overrides_assignment_reduction():
+def test_daily_availability_assignment_reduces_window_ratio():
     person = _person(
-        availability_windows=[AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 5), ratio=0.0)],
+        availability_windows=[AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 5), ratio=0.8)],
     )
     date_range = DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))
     assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 10), ratio=0.4)]
 
     assert daily_availability(person, date_range, assignments) == [
-        (date(2026, 1, 1), date(2026, 1, 5), 0.0),
-        (date(2026, 1, 6), date(2026, 1, 10), 0.6),
+        (date(2026, 1, 1), date(2026, 1, 5), pytest.approx(0.4)),
+        (date(2026, 1, 6), date(2026, 1, 10), pytest.approx(0.6)),
     ]
+
+
+def test_daily_availability_assignment_beyond_window_ratio_floors_at_zero():
+    person = _person(
+        availability_windows=[AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 10), ratio=0.6)],
+    )
+    date_range = DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))
+    assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 10), ratio=0.8)]
+
+    assert daily_availability(person, date_range, assignments) == [(date(2026, 1, 1), date(2026, 1, 10), 0.0)]
+
+
+def test_effective_availability_window_and_assignment_overlap_partly():
+    # Days 1-5: 0.6 window minus 0.4 = 0.2; days 6-10: base 1.0 minus 0.4 = 0.6.
+    person = _person(
+        availability_windows=[AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 5), ratio=0.6)],
+    )
+    date_range = DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))
+    assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 10), ratio=0.4)]
+
+    assert effective_availability(person, date_range, assignments) == pytest.approx(0.4)
 
 
 def test_daily_availability_no_assignments_is_unchanged():

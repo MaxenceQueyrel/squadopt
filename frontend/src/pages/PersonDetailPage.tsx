@@ -336,7 +336,7 @@ export default function PersonDetailPage() {
             <SectionCard title="Time off & exceptions">
               <p style={{ margin: 0, fontSize: "0.88rem", color: colors.muted }}>
                 Leave, part-time weeks or any period where {person.name} works less than the usual{" "}
-                {formatFte(person.base_capacity)} FTE. These override project assignments.
+                {formatFte(person.base_capacity)} FTE. Project assignments still come out of them.
               </p>
               <TimeOffList person={person} today={today} />
               {canWritePeople && (
