@@ -158,6 +158,44 @@ test("alternative teams are collapsed by default and show their delta vs best", 
   await expect(page.getByText(/^Starts /)).toHaveCount(0);
 });
 
+test("a tight pool reports missing alternatives until fewer swaps are required", async ({
+  page,
+}) => {
+  const suffix = uniqueSuffix();
+  const projectName = `Optimization Swaps ${suffix}`;
+  const skillId = `swap-skill-${suffix}`;
+
+  // Two of the three qualified people staff the 2 FTE, so every other team keeps one of them.
+  await importPeople(
+    page,
+    [1, 2, 3].map((i) => ({
+      id: `swap-${i}-${suffix}`,
+      name: `Swap ${i} ${suffix}`,
+      skills: [{ id: skillId, level: 3 }],
+    })),
+  );
+  await importDatedProject(page, {
+    id: `swaps-${suffix}`,
+    name: projectName,
+    skillRequirements: [{ id: skillId, min_level: 1, fte: 2 }],
+  });
+
+  await page.getByRole("button", { name: "Optimize staffing" }).click();
+  const panel = page.getByRole("complementary", { name: "Optimize staffing" });
+  const swaps = panel.getByLabel(/^Swap at least/);
+  await expect(swaps).toHaveValue("2");
+  await panel.getByRole("button", { name: "Find optimal team" }).click();
+  await expect(
+    page.getByText(/^Only 0 of 2 alternatives differ by at least 2 people\./),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Show \d alternative/ })).toHaveCount(0);
+
+  await swaps.selectOption("1");
+  await panel.getByRole("button", { name: "Find optimal team" }).click();
+  await expect(page.getByRole("button", { name: "Show 2 alternative teams" })).toBeVisible();
+  await expect(page.getByText(/^Only \d of/)).toHaveCount(0);
+});
+
 test("a flexible start window picks the start where the team is free and applying moves the dates", async ({
   page,
 }) => {

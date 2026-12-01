@@ -6,6 +6,7 @@ import { errorMessage, infeasibilityDetail, optimizationApi } from "@/services/a
 import { useAppStore } from "@/store";
 import type {
   InfeasibilityDetail,
+  OptimizationRequest,
   OptimizationResponse,
   OptimizationWeights,
   Project,
@@ -24,6 +25,7 @@ const WEIGHT_KEYS: { key: keyof OptimizationWeights; label: string; description:
 ];
 
 const MAX_ALTERNATIVES = 5;
+const MAX_MIN_DIFFERENCE = 5;
 
 export const OPTIMIZATION_PANEL_WIDTH = 360;
 
@@ -58,11 +60,12 @@ export function OptimizationPanel({
   onClose,
 }: {
   project: Project;
-  onResult: (result: OptimizationResponse) => void;
+  onResult: (result: OptimizationResponse, request: OptimizationRequest) => void;
   onClose: () => void;
 }) {
   const { optimizationWeights } = useAppStore();
   const [nAlternatives, setNAlternatives] = useState(2);
+  const [minDifference, setMinDifference] = useState(2);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infeasible, setInfeasible] = useState<InfeasibilityDetail | null>(null);
@@ -71,14 +74,14 @@ export function OptimizationPanel({
     setLoading(true);
     setError(null);
     setInfeasible(null);
+    const request: OptimizationRequest = {
+      project_id: project.id,
+      weights: optimizationWeights,
+      n_alternatives: nAlternatives,
+      min_difference: minDifference,
+    };
     try {
-      onResult(
-        await optimizationApi.solve({
-          project_id: project.id,
-          weights: optimizationWeights,
-          n_alternatives: nAlternatives,
-        }),
-      );
+      onResult(await optimizationApi.solve(request), request);
     } catch (e) {
       const detail = infeasibilityDetail(e);
       if (detail) setInfeasible(detail);
@@ -154,6 +157,31 @@ export function OptimizationPanel({
           </select>
         </label>
       </div>
+      <label
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          fontSize: "0.875rem",
+          marginTop: "0.75rem",
+          color: nAlternatives === 0 ? colors.muted : undefined,
+        }}
+      >
+        Swap at least
+        <select
+          value={minDifference}
+          onChange={(e) => setMinDifference(Number(e.target.value))}
+          disabled={nAlternatives === 0}
+          style={{ ...selectStyle, width: "auto" }}
+        >
+          {Array.from({ length: MAX_MIN_DIFFERENCE }, (_, i) => (
+            <option key={i + 1} value={i + 1}>
+              {i + 1}
+            </option>
+          ))}
+        </select>
+        {minDifference === 1 ? "person" : "people"} per alternative
+      </label>
       {error && (
         <p role="alert" style={{ color: colors.danger, marginTop: "0.75rem" }}>
           {error}

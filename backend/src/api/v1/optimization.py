@@ -95,6 +95,7 @@ def solve_assignment(
                 people_inputs,
                 request.weights,
                 n_alternatives=request.n_alternatives,
+                min_difference=request.min_difference,
             )
         else:
             scan = solver.solve_pool_over_starts(
@@ -103,6 +104,7 @@ def solve_assignment(
                 request.weights,
                 project.start_window,
                 n_alternatives=request.n_alternatives,
+                min_difference=request.min_difference,
             )
             pool = scan.pool
             start_candidates = scan.candidates
