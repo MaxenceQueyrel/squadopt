@@ -223,12 +223,6 @@ export interface BatchOptimizationResponse {
   ignored_start_window_project_ids: string[]; // solved at their planned dates
 }
 
-// `detail` of the 409 returned by optimizationApi.solveBatch: only the infeasible projects.
-export interface BatchInfeasibilityDetail {
-  message: string;
-  projects: InfeasibilityDetail[];
-}
-
 export interface User {
   id: string;
   email: string;
