@@ -1,4 +1,4 @@
-from optimizer.availability import effective_availability
+from optimizer.availability import flat_availability
 from optimizer.grid import floor_to_grid
 from optimizer.models import AssignedMember, PersonInput, PhaseCoverage, ProjectPhase, SkillCoverage
 
@@ -24,9 +24,7 @@ def compute_coverage(
     levels = {p.id: {s.id: s.level for s in p.skills} for p in candidates}
     required = sum(req.fte for req in phase.skill_requirements)
     staffed = sum(m.fte_allocation for m in members)
-    available = sum(
-        floor_to_grid(min(effective_availability(p, phase.date_range, p.assignments), 1.0)) for p in candidates
-    )
+    available = sum(floor_to_grid(flat_availability(p, phase.date_range, p.assignments)) for p in candidates)
 
     skills = []
     for req in phase.skill_requirements:
