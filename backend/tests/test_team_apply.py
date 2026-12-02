@@ -634,9 +634,12 @@ def test_solved_team_replaces_the_assignments_of_a_phase_it_leaves_empty(
 
     best = _solve_best(client, org_headers, project_id)
 
-    assert [
-        (m["person_id"], m["phase_id"], m["fte_allocation"]) for m in best["members"]
-    ] == [("alice", "design", 1.0)]
+    # Which phase gets her is up to the solver's tie-break.
+    phase = best["members"][0]["phase_id"]
+    assert phase in {"design", "build"}
+    assert [(m["person_id"], m["fte_allocation"]) for m in best["members"]] == [
+        ("alice", 1.0)
+    ]
     assert {c["phase_id"] for c in best["coverage"]} == {"design", "build"}
     response = _apply(client, org_headers, best["id"])
     assert response.status_code == 201
@@ -644,4 +647,4 @@ def test_solved_team_replaces_the_assignments_of_a_phase_it_leaves_empty(
         (a["person_id"], a["phase_id"], a["ratio"])
         for a in _list_assignments(client, org_headers)
         if a["project_id"] == project_id
-    } == {("alice", "design", 1.0)}
+    } == {("alice", phase, 1.0)}
