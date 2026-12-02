@@ -121,7 +121,7 @@ backend/
 | GET/POST/PUT/DELETE | `/api/v1/roles` | Manage roles (deleting one a person has returns 409) |
 | GET/POST/PUT/DELETE | `/api/v1/tags` | Manage person tags (deleting one removes it from every person and project exclusion) |
 | GET/POST | `/api/v1/teams` | List / create teams |
-| POST | `/api/v1/teams/{id}/apply` | Replace the project's staffing with a team's assignments |
+| POST | `/api/v1/teams/{id}/apply` | Replace the project's assignments for the phases a team covers (every phase for a solved team) with the team's |
 | POST | `/api/v1/optimization/solve` | Run the assignment solver (422 for a completed project, 409 if no team is feasible, 503 if the solver fails or times out) |
 
 Full schema available at <http://localhost:8000/docs> when the server is running.

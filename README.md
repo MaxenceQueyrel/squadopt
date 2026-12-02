@@ -330,7 +330,7 @@ The result reports, per scope, the required, staffed and available FTE and each 
 
 ### Availability and feasibility
 
-An allocation is flat: a person gives the same FTE on every day of the scope. So it must fit the person's tightest period, not their average. `POST /teams/{id}/apply` checks the same thing: it rejects a team if a person's summed assignments exceed 1.0 FTE on any day.
+An allocation is flat: a person gives the same FTE on every day of the scope. So it must fit the person's tightest period, not their average. `POST /teams/{id}/apply` checks the same thing: it replaces the project's assignments for every phase the team covers, staffed or listed in its coverage (a solved team lists every phase, so it replaces them all), and rejects the team if a person's summed assignments, new and kept, exceed 1.0 FTE on any day.
 
 Each day $d$ has a working ratio, vacations aside:
 

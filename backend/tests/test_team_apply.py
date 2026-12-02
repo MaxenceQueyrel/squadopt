@@ -602,3 +602,46 @@ def test_solved_team_for_overlapping_phases_applies(client, org_headers):
         ("alice", 1.0)
     ]
     assert _apply(client, org_headers, best["id"]).status_code == 201
+
+
+def test_solved_team_replaces_the_assignments_of_a_phase_it_leaves_empty(
+    client, org_headers
+):
+    # Alice already holds both overlapping phases at 0.6 + 0.4. The re-solve frees
+    # her and gives one phase her full time, so the other phase's old assignment
+    # must go, or she would be at 1.4 FTE.
+    for person_id in ("bob", "carol"):
+        _book(client, org_headers, person_id, 1.0, "2026-01-05", "2026-02-01")
+    span = {"start": "2026-01-05", "end": "2026-02-01"}
+    project_id = _create_project(
+        client,
+        org_headers,
+        phases=[
+            {"id": "design", "skill_requirements": [ONE_FTE_NEED], "date_range": span},
+            {"id": "build", "skill_requirements": [ONE_FTE_NEED], "date_range": span},
+        ],
+    )
+    current_team = _create_team(
+        client,
+        org_headers,
+        project_id,
+        [
+            {"person_id": "alice", "fte_allocation": 0.6, "phase_id": "design"},
+            {"person_id": "alice", "fte_allocation": 0.4, "phase_id": "build"},
+        ],
+    )
+    assert _apply(client, org_headers, current_team).status_code == 201
+
+    best = _solve_best(client, org_headers, project_id)
+
+    assert [
+        (m["person_id"], m["phase_id"], m["fte_allocation"]) for m in best["members"]
+    ] == [("alice", "design", 1.0)]
+    assert {c["phase_id"] for c in best["coverage"]} == {"design", "build"}
+    response = _apply(client, org_headers, best["id"])
+    assert response.status_code == 201
+    assert {
+        (a["person_id"], a["phase_id"], a["ratio"])
+        for a in _list_assignments(client, org_headers)
+        if a["project_id"] == project_id
+    } == {("alice", "design", 1.0)}
