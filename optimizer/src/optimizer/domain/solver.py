@@ -119,6 +119,9 @@ class AssignmentSolverPort(ABC):
         candidate the whole schedule is shifted rigidly (see ``optimizer.schedule``) so
         its anchor lands on the candidate, and the optimal team is scored there.
         Candidates rank fully covered first, then by highest score, then earliest start.
+        The scan has an overall time budget: once it is spent, the start in progress
+        finishes, later starts are skipped, and the best start is chosen among those
+        evaluated. At least one start is always evaluated.
 
         Args:
             project: The project requirements and constraints, with at least one dated phase.
@@ -132,14 +135,15 @@ class AssignmentSolverPort(ABC):
         Returns:
             A StartDateScan with the best start, the ``solve_pool`` result of the project
             shifted to it (every result's ``start_date`` set to that start), and a summary
-            of every candidate in date order. Each feasible candidate carries its optimal
-            team (``start_date`` set to the candidate); infeasible ones are flagged
+            of every candidate evaluated, in date order; starts skipped once the budget is
+            spent are not listed. Each feasible candidate carries its optimal team
+            (``start_date`` set to the candidate); infeasible ones are flagged
             ``feasible=False`` with no team.
 
         Raises:
             ValueError: If no phase of the project has a date range to shift.
-            InfeasibleAssignmentError: If every candidate start is infeasible; carries the
-                conflicts of the earliest candidate.
+            InfeasibleAssignmentError: If every candidate start evaluated is infeasible;
+                carries the conflicts of the earliest candidate.
             SolverError: If the solver fails or finds no solution within its time limit at
                 any candidate start.
         """

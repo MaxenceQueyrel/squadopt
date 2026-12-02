@@ -1,3 +1,4 @@
+import time
 from datetime import timedelta
 
 import pulp
@@ -39,6 +40,9 @@ SOLVER_TIME_LIMIT_SECONDS = 10
 # On objectives up to about 100 this leaves less than HEADCOUNT_PENALTY on the table,
 # so stopping within the gap never trades away the headcount tie-break.
 SOLVER_GAP_REL = 1e-5
+# Bounds the start scan as a whole: once spent, the starts left are skipped and the best
+# start among those evaluated wins. The final pool at that start is not counted.
+START_SCAN_BUDGET_SECONDS = 60
 
 # days[person_id][skill_id]: allocation steps (days per week) a candidate gives to a
 # required skill. Only skills the person qualifies for have an entry.
@@ -165,6 +169,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         candidates = []
         optima = []
         errors = []
+        scan_began = time.monotonic()
         start = start_window.start
         while start <= start_window.end:
             # Only the optimum is needed to rank a start; the pool is built once, at the winner.
@@ -186,6 +191,8 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
                     )
                 )
             start += START_STEP
+            if time.monotonic() - scan_began >= START_SCAN_BUDGET_SECONDS:
+                break
 
         if not optima:
             raise errors[0]
