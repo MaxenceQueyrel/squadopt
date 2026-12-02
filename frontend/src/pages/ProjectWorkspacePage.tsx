@@ -468,7 +468,10 @@ export default function ProjectWorkspacePage() {
                         plannedStart={span?.start ?? null}
                         onApply={() => applyTeam(result.best.id)}
                       />
+                      {/* With nobody qualified the pool is one empty team; lowering
+                          the setting can't find more. */}
                       {resultRequest &&
+                        result.best.members.length > 0 &&
                         result.alternatives.length < resultRequest.n_alternatives && (
                           <AlternativesShortfall
                             found={result.alternatives.length}
