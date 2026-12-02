@@ -21,7 +21,7 @@ from optimizer.models import (
 )
 from optimizer.objectives import compute_skill_scores
 from optimizer.constraints import feasible_people
-from optimizer.availability import effective_availability
+from optimizer.availability import flat_availability, lowest_availability, vacation_share
 from optimizer.coverage import compute_coverage
 from optimizer.domain.solver import AssignmentSolverPort, InfeasibleAssignmentError, SolverError
 from optimizer.grid import ALLOCATION_STEP, STEPS_PER_FTE, floor_to_steps
@@ -46,7 +46,8 @@ type DayVars = dict[str, dict[str, pulp.LpVariable]]
 # (phase, candidates, x, days) for one phase; a project is a list of them, in phase order.
 type Phase = tuple[ProjectPhase, list[PersonInput], dict[str, pulp.LpVariable], DayVars]
 # (person_id, scope indices, cap): the person's day-steps over those scopes, all active
-# during one period, must not exceed cap.
+# during one period, must not exceed cap. Scope indices refer to a list of scopes'
+# DayVars, which is how one coupling applies to the main and the capacity models alike.
 type Coupling = tuple[str, list[int], int]
 
 
@@ -85,15 +86,25 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         n_alternatives: int = 2,
         min_difference: int = 2,
     ) -> list[AssignmentResult]:
-        # Phases are always modelled jointly: with handover == 0 the objective is
-        # separable, so the optimum matches solving each phase alone, and the no-good cut
-        # can then span every phase so alternatives are ranked by total project score.
+        # Phases are always modelled jointly: with handover == 0 and no overlapping
+        # phases the objective is separable, so the optimum matches solving each phase
+        # alone, and the no-good cut can then span every phase so alternatives are ranked
+        # by total project score.
         model = pulp.LpProblem("team_assignment", pulp.LpMaximize)
-        phases, need_per_phase, objective_terms, headcount = self._build_project(
-            model, "", project, people, weights, staff_exactly=True
-        )
+        phases, need_per_phase, objective_terms, headcount = self._build_project(model, "", project, people, weights)
         if not headcount:
             return [self._result(project.id, phases, [], score=0.0, max_score=0.0)]
+
+        # Overlapping phases share each person's availability, so together they may staff
+        # less than the sum of their own needs. The project then staffs the most they can
+        # together, and the objective decides which phase gets a contested person.
+        couplings = self._couplings(phases)
+        self._add_couplings(model, [days for _, _, _, days in phases], couplings)
+        need = self._joint_staffable_steps(phases, couplings) if couplings else sum(need_per_phase)
+        model += (
+            pulp.lpSum(d for _, _, _, days in phases for person_days in days.values() for d in person_days.values())
+            == need
+        )
 
         quality = pulp.lpSum(objective_terms)
         model += quality - HEADCOUNT_PENALTY * pulp.lpSum(headcount)
@@ -200,10 +211,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         # Phases may be staffed below their need here, so projects competing for the
         # same people trade staffing instead of making the whole model infeasible.
         model = pulp.LpProblem("portfolio_assignment", pulp.LpMaximize)
-        built = [
-            self._build_project(model, f"{i}_", project, people, weights, staff_exactly=False)
-            for i, project in enumerate(projects)
-        ]
+        built = [self._build_project(model, f"{i}_", project, people, weights) for i, project in enumerate(projects)]
         if not any(headcount for _, _, _, headcount in built):
             return PortfolioResult(
                 results=[
@@ -218,8 +226,9 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
             for i, (phases, need_per_phase, _, _) in enumerate(built)
             for phase, need in zip(phases, need_per_phase)
         ]
-        for person_id, active, cap in self._couplings([phase for _, _, phase in scopes]):
-            model += pulp.lpSum(d for s in active for d in scopes[s][2][3][person_id].values()) <= cap
+        self._add_couplings(
+            model, [days for _, _, (_, _, _, days) in scopes], self._couplings([phase for _, _, phase in scopes])
+        )
 
         steps_by_tier = {tier: [] for tier in ProjectPriority}
         for i, _, (_, _, _, days) in scopes:
@@ -266,10 +275,10 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         project: ProjectInput,
         people: list[PersonInput],
         weights: AssignmentWeights,
-        staff_exactly: bool,
     ) -> tuple[list[Phase], list[int], list, list]:
         # Returns the project's phases, their needs in allocation steps, its objective
-        # terms (handover included) and its headcount tie-break variables.
+        # terms (handover included) and its headcount tie-break variables. Each phase
+        # staffs at most its need; callers add what links the phases.
         objective_terms = []
         headcount = []
         phases: list[Phase] = []
@@ -283,9 +292,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
                 need_per_phase.append(0)
                 continue
             need = self._staffable_steps(phase, candidates)
-            x, days, terms, picks = self._build_phase(
-                model, f"{prefix}{k}", phase, candidates, weights, need, staff_exactly
-            )
+            x, days, terms, picks = self._build_phase(model, f"{prefix}{k}", phase, candidates, weights, need)
             objective_terms += terms
             headcount += picks
             phases.append((phase, candidates, x, days))
@@ -309,9 +316,15 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         return phases, need_per_phase, objective_terms, headcount
 
     def _couplings(self, phases: list[Phase]) -> list[Coupling]:
-        # Allocations are flat over a scope, so a person's steps on scopes that overlap at
-        # all add up over the whole overlap. Each person's own scopes split the timeline
-        # into periods at every boundary; a scope without dates is active in all of them.
+        # Allocations are flat over a scope, so a person's load on a day is the sum of
+        # their steps on every scope covering it. Each person's own scopes split the
+        # timeline into periods at every boundary; a scope without dates is active in all
+        # of them. The active scopes are fixed within a period, so their summed steps must
+        # fit the period's lowest daily ratio, from commitments and windows day by day,
+        # minus the largest vacation share among them: vacations are averaged over each
+        # scope, never over the period. A period with a single active scope needs no
+        # coupling, since that scope's own cap (its flat availability) is the lowest of
+        # its periods' caps.
         scopes_by_person: dict[str, tuple[PersonInput, list[int]]] = {}
         for s, (_, candidates, _, days) in enumerate(phases):
             for person in candidates:
@@ -320,6 +333,8 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
 
         couplings = []
         for person, own in scopes_by_person.values():
+            if len(own) < 2:
+                continue
             dated: dict[int, DateRange] = {}
             undated = []
             for s in own:
@@ -328,6 +343,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
                     undated.append(s)
                 else:
                     dated[s] = date_range
+            shares = {s: vacation_share(person, phases[s][0].date_range, person.assignments) for s in own}
             boundaries = sorted({day for r in dated.values() for day in (r.start, r.end + timedelta(days=1))})
             periods: list[DateRange | None] = [
                 DateRange(start=start, end=end - timedelta(days=1)) for start, end in zip(boundaries, boundaries[1:])
@@ -342,14 +358,15 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
                         if period is not None and r.start <= period.end and period.start <= r.end
                     ]
                 )
-                # A lone scope is already capped by its own (averaged) availability; capping
-                # it again by the period's would drop it whenever the period holds a vacation,
-                # unlike a single-project solve.
                 if len(active) < 2:
                     continue
-                cap = floor_to_steps(min(effective_availability(person, period, person.assignments), 1.0))
-                couplings.append((person.id, active, cap))
+                capacity = lowest_availability(person, period, person.assignments) - max(shares[s] for s in active)
+                couplings.append((person.id, active, floor_to_steps(max(capacity, 0.0))))
         return couplings
+
+    def _add_couplings(self, model: pulp.LpProblem, days_per_scope: list[DayVars], couplings: list[Coupling]) -> None:
+        for person_id, active, cap in couplings:
+            model += pulp.lpSum(d for s in active for d in days_per_scope[s][person_id].values()) <= cap
 
     def _member(self, phase_id: str, person_id: str, days: dict[str, pulp.LpVariable]) -> AssignedMember:
         steps = {skill_id: round(d.value()) for skill_id, d in days.items()}
@@ -382,9 +399,11 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         self, phases: list[Phase], need_per_phase: list[int], weights: AssignmentWeights
     ) -> list[PhaseConflict]:
         # A safety net: the need is what the phase's own allocation constraints can staff,
-        # so no phase is expected to be infeasible. Phases share no hard constraint
-        # (handover is only rewarded), so the joint model is infeasible exactly when some
-        # phase is infeasible on its own.
+        # so no phase is expected to be infeasible. Without couplings the phases share no
+        # hard constraint (handover is only rewarded), so the joint model is infeasible
+        # exactly when some phase is infeasible on its own. With couplings the project's
+        # total is the optimum of a capacity model under the same constraints, so it is
+        # reachable by construction and this is not reached.
         return [
             PhaseConflict(
                 phase_id=phase.id,
@@ -400,7 +419,8 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         self, phase: ProjectPhase, candidates: list[PersonInput], weights: AssignmentWeights, need: int
     ) -> bool:
         model = pulp.LpProblem("feasibility", pulp.LpMaximize)
-        _, _, terms, _ = self._build_phase(model, "0", phase, candidates, weights, need, staff_exactly=True)
+        _, days, terms, _ = self._build_phase(model, "0", phase, candidates, weights, need)
+        model += pulp.lpSum(d for person_days in days.values() for d in person_days.values()) == need
         model += pulp.lpSum(terms)
         return _solve(model)
 
@@ -426,10 +446,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         # Returns the integer day counts and, under the same keys, the binaries telling
         # whether the person fills that skill at all, which max_people counts.
         levels = {p.id: {s.id: s.level for s in p.skills} for p in candidates}
-        availability = {
-            p.id: floor_to_steps(min(effective_availability(p, phase.date_range, p.assignments), 1.0))
-            for p in candidates
-        }
+        availability = {p.id: floor_to_steps(flat_availability(p, phase.date_range, p.assignments)) for p in candidates}
         days: DayVars = {p.id: {} for p in candidates}
         fills: DayVars = {p.id: {} for p in candidates}
         for j, req in enumerate(phase.skill_requirements):
@@ -467,6 +484,21 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
             raise SolverError("CBC reported the always-feasible capacity model as infeasible.")
         return round(sum(d.value() for d in all_days))
 
+    def _joint_staffable_steps(self, phases: list[Phase], couplings: list[Coupling]) -> int:
+        # The project's total need when its phases share people: the most steps they can
+        # staff together under their own allocation constraints and the couplings.
+        model = pulp.LpProblem("joint_capacity", pulp.LpMaximize)
+        days_per_scope = [
+            self._add_allocations(model, str(k), phase, candidates)[0] if candidates else {}
+            for k, (phase, candidates, _, _) in enumerate(phases)
+        ]
+        self._add_couplings(model, days_per_scope, couplings)
+        all_days = [d for days in days_per_scope for person_days in days.values() for d in person_days.values()]
+        model += pulp.lpSum(all_days)
+        if not _solve(model):
+            raise SolverError("CBC reported the always-feasible joint capacity model as infeasible.")
+        return round(sum(d.value() for d in all_days))
+
     def _build_phase(
         self,
         model: pulp.LpProblem,
@@ -475,7 +507,6 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         candidates: list[PersonInput],
         weights: AssignmentWeights,
         need: int,
-        staff_exactly: bool,
     ) -> tuple[dict[str, pulp.LpVariable], DayVars, list, list]:
         """Adds one phase's selection variables, constraints, and per-phase objective terms to ``model``.
 
@@ -485,8 +516,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
             phase: The phase whose requirements drive scores and skill needs.
             candidates: Feasible people for this phase.
             weights: Per-objective weights.
-            need: Allocation steps the phase must staff in total.
-            staff_exactly: Whether the phase must staff exactly ``need`` or may stay below it.
+            need: Most allocation steps the phase may staff in total.
 
         Returns:
             The per-person selection variables, the per-(person, skill) day counts, the
@@ -501,11 +531,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
             model += x[person_id] <= pulp.lpSum(person_fills.values())
             for y in person_fills.values():
                 model += y <= x[person_id]
-        staffed = pulp.lpSum(d for person_days in days.values() for d in person_days.values())
-        if staff_exactly:
-            model += staffed == need
-        else:
-            model += staffed <= need
+        model += pulp.lpSum(d for person_days in days.values() for d in person_days.values()) <= need
 
         # Weighted by FTE so the score reflects the capacity delivered, not headcount.
         objective_terms = [

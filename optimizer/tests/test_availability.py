@@ -3,7 +3,14 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from optimizer.availability import base_availability_ratio, daily_availability, effective_availability
+from optimizer.availability import (
+    base_availability_ratio,
+    daily_availability,
+    effective_availability,
+    flat_availability,
+    lowest_availability,
+    vacation_share,
+)
 from optimizer.models import AvailabilityWindow, DateRange, PersonInput, Seniority
 
 
@@ -145,9 +152,7 @@ def test_daily_availability_assignment_reduces_default_ratio():
     date_range = DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))
     assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 10), ratio=0.4)]
 
-    assert daily_availability(person, date_range, assignments) == [
-        (date(2026, 1, 1), date(2026, 1, 10), 0.6)
-    ]
+    assert daily_availability(person, date_range, assignments) == [(date(2026, 1, 1), date(2026, 1, 10), 0.6)]
 
 
 def test_daily_availability_sums_overlapping_assignments():
@@ -171,9 +176,7 @@ def test_daily_availability_assignment_reduction_floors_at_zero():
     date_range = DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))
     assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 10), ratio=0.8)]
 
-    assert daily_availability(person, date_range, assignments) == [
-        (date(2026, 1, 1), date(2026, 1, 10), 0.0)
-    ]
+    assert daily_availability(person, date_range, assignments) == [(date(2026, 1, 1), date(2026, 1, 10), 0.0)]
 
 
 def test_daily_availability_assignment_reduces_window_ratio():
@@ -288,3 +291,57 @@ def test_vacations_do_not_apply_without_a_date_range():
     person = _person(working_days_per_week=4, vacations=[DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))])
 
     assert effective_availability(person, None) == 0.8
+
+
+def test_lowest_availability_is_the_busiest_day_vacations_aside():
+    person = _person(vacations=[DateRange(start=date(2026, 1, 1), end=date(2026, 1, 2))])
+    date_range = DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))
+    assignments = [AvailabilityWindow(start=date(2026, 1, 5), end=date(2026, 1, 6), ratio=0.6)]
+
+    assert lowest_availability(person, date_range, assignments) == pytest.approx(0.4)
+
+
+def test_vacation_share_spreads_the_lost_ratio_over_the_range():
+    # 2 vacation days at 0.8 out of 10 days: 1.6 / 10.
+    person = _person(working_days_per_week=4, vacations=[DateRange(start=date(2026, 1, 9), end=date(2026, 1, 10))])
+    date_range = DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))
+
+    assert vacation_share(person, date_range) == pytest.approx(0.16)
+
+
+def test_vacation_share_over_fully_committed_days_is_zero():
+    person = _person(vacations=[DateRange(start=date(2026, 1, 1), end=date(2026, 1, 5))])
+    date_range = DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))
+    assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 5), ratio=1.0)]
+
+    assert vacation_share(person, date_range, assignments) == 0.0
+
+
+def test_flat_availability_equals_the_average_when_only_vacations_vary():
+    person = _person(working_days_per_week=4, vacations=[DateRange(start=date(2026, 1, 9), end=date(2026, 1, 10))])
+    date_range = DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))
+
+    assert flat_availability(person, date_range) == pytest.approx(effective_availability(person, date_range))
+
+
+def test_flat_availability_subtracts_the_vacation_share_from_the_busiest_day():
+    # Lowest day 0.6, vacation share 2 / 10 = 0.2.
+    person = _person(vacations=[DateRange(start=date(2026, 1, 9), end=date(2026, 1, 10))])
+    date_range = DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))
+    assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 3), ratio=0.4)]
+
+    assert flat_availability(person, date_range, assignments) == pytest.approx(0.4)
+
+
+def test_flat_availability_floors_at_zero():
+    person = _person(vacations=[DateRange(start=date(2026, 1, 6), end=date(2026, 1, 10))])
+    date_range = DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))
+    assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 1), ratio=0.8)]
+
+    assert flat_availability(person, date_range, assignments) == 0.0
+
+
+def test_flat_availability_without_a_date_range_is_the_base_ratio():
+    person = _person(working_days_per_week=3, vacations=[DateRange(start=date(2026, 1, 1), end=date(2026, 1, 10))])
+
+    assert flat_availability(person, None) == pytest.approx(0.6)

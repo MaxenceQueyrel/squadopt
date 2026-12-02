@@ -18,6 +18,8 @@ from optimizer.models import (
 )
 
 SPAN = DateRange(start=date(2026, 1, 5), end=date(2026, 1, 25))
+# Undated phases overlap everything, so stages that may reuse a person run one after the other.
+LATER = DateRange(start=date(2026, 2, 2), end=date(2026, 2, 22))
 PERF_ONLY = AssignmentWeights(performance=1.0, chemistry=0.0, growth=0.0, cost=0.0)
 
 
@@ -203,8 +205,10 @@ def test_assignment_filling_the_window_ratio_excludes_person(solver, project, pe
 
 
 def test_phases_produce_tagged_members_and_summed_score(solver, people):
-    phase1 = ProjectPhase(id="stage-1", skill_requirements=[_python(min_level=4)])
-    phase2 = ProjectPhase(id="stage-2", skill_requirements=[SkillRequirement(id="react", min_level=3, fte=1.0)])
+    phase1 = ProjectPhase(id="stage-1", skill_requirements=[_python(min_level=4)], date_range=SPAN)
+    phase2 = ProjectPhase(
+        id="stage-2", skill_requirements=[SkillRequirement(id="react", min_level=3, fte=1.0)], date_range=LATER
+    )
     project = ProjectInput(id="proj-test", phases=[phase1, phase2])
 
     result = solver.solve(project, people, PERF_ONLY)
@@ -242,8 +246,10 @@ def test_handover_keeps_same_person_across_phases(solver):
             skills=[SkillLevel(id="python", level=3), SkillLevel(id="react", level=5)],
         ),
     ]
-    phase1 = ProjectPhase(id="stage-1", skill_requirements=[_python()])
-    phase2 = ProjectPhase(id="stage-2", skill_requirements=[SkillRequirement(id="react", min_level=3, fte=1.0)])
+    phase1 = ProjectPhase(id="stage-1", skill_requirements=[_python()], date_range=SPAN)
+    phase2 = ProjectPhase(
+        id="stage-2", skill_requirements=[SkillRequirement(id="react", min_level=3, fte=1.0)], date_range=LATER
+    )
     project = ProjectInput(id="proj-test", phases=[phase1, phase2])
 
     independent = solver.solve(project, candidates, PERF_ONLY)
@@ -338,7 +344,10 @@ def test_pool_without_alternatives_matches_solve(solver, python_project, pythoni
 def test_pool_cut_spans_all_phases(solver, pythonistas, handover):
     # Two single-seat phases: a cut of 2 must be met across the whole project, so
     # an alternative may keep one phase's pick and change only the other.
-    phases = [ProjectPhase(id=f"stage-{k}", skill_requirements=[_python(min_level=1)]) for k in (1, 2)]
+    phases = [
+        ProjectPhase(id=f"stage-{k}", skill_requirements=[_python(min_level=1)], date_range=date_range)
+        for k, date_range in ((1, SPAN), (2, LATER))
+    ]
     project = ProjectInput(id="proj-test", phases=phases)
     weights = AssignmentWeights(handover=handover)
 
@@ -467,7 +476,10 @@ def test_under_capacity_pool_is_capped(solver):
 
 
 def test_handover_rewards_retained_fte(solver):
-    phases = [ProjectPhase(id=f"stage-{k}", skill_requirements=[_python(min_level=1)]) for k in (1, 2)]
+    phases = [
+        ProjectPhase(id=f"stage-{k}", skill_requirements=[_python(min_level=1)], date_range=date_range)
+        for k, date_range in ((1, SPAN), (2, LATER))
+    ]
     project = ProjectInput(id="proj-test", phases=phases)
     candidates = [_person("a", python_level=5.0), _person("b", python_level=5.0)]
     weights = PERF_ONLY.model_copy(update={"handover": 1.0})

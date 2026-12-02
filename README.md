@@ -257,7 +257,7 @@ Because of the grid, 1 FTE across two people is 0.8 + 0.2 or 0.6 + 0.4, never 0.
 | Symbol | Definition |
 |--------|-----------|
 | $D_k,\, n_k,\, m_k$ | Steps needed, split limit and minimum level of skill $k$ |
-| $A_i$ | Person $i$'s availability in steps: $\lfloor 5 \cdot \min(\text{avail}_i, 1) \rfloor$ |
+| $A_i$ | Person $i$'s availability in steps over the scope: $\lfloor 5 \cdot \text{avail}_i \rfloor$ (see [Availability and feasibility](#availability-and-feasibility)) |
 | $l_{ik}$ | Person $i$'s proficiency in skill $k$, from 0 to 5 (0 if absent) |
 | $c_i$ | Person $i$'s cost efficiency from seniority: junior 1, mid 2/3, senior 1/3, lead 0 |
 | $G_i,\, R_i$ | Skill IDs person $i$ wants to grow in, and prefers to work on |
@@ -324,33 +324,50 @@ Affinities are stored per person and can be one-way, so a pair's $a_{ij}$ is the
 
 ### Need
 
-The need $N$ is not simply $\sum_k D_k$: each skill is capped by what its qualified people can supply. It is computed by an auxiliary MILP that maximises $\sum d_{ik}$ under the allocation constraints only. It is solved jointly because one person's availability may be claimed by several skills. A short supply therefore becomes partial coverage instead of an error, and the staffing constraint can always be met.
+The need $N$ is not simply $\sum_k D_k$: each skill is capped by what its qualified people can supply. It is computed by an auxiliary MILP that maximises $\sum d_{ik}$ under the allocation constraints only. It is solved jointly because one person's availability may be claimed by several skills. A short supply therefore becomes partial coverage instead of an error, and the staffing constraint can always be met. When phases of one project overlap, they share people, so the project's total need is sized the same way over every phase at once (see [Phased projects](#phased-projects)).
 
 The result reports, per scope, the required, staffed and available FTE and each skill's covered FTE. It is `fully_covered` when every scope staffs its required FTE and meets every skill's FTE. `max_score` is an upper bound for the weights: every per-share factor at 1 over the whole need, plus all shared FTE at maximum affinity.
 
 ### Availability and feasibility
 
-A person is feasible for a scope if their availability over the scope's dates, floored to the grid, is at least one step.
+An allocation is flat: a person gives the same FTE on every day of the scope. So it must fit the person's tightest period, not their average. `POST /teams/{id}/apply` checks the same thing: it rejects a team if a person's summed assignments exceed 1.0 FTE on any day.
 
-Availability is the day-weighted average of the person's daily ratio over the scope's dates:
+Each day $d$ has a working ratio, vacations aside:
 
-$$\text{avail}_i = \frac{\displaystyle\sum_{d \in \mathcal{D}} \text{ratio}_i(d)}{|\mathcal{D}|}$$
-
-where $\mathcal{D}$ is the days of the scope's date range, and $\text{ratio}_i(d)$ is resolved as follows:
-
-1. 0 on the person's `vacations` days;
-2. otherwise the day's capacity is the lowest ratio of the `availability_windows` covering $d$, or the base ratio $\min(\text{working\_days\_per\_week} / 5,\, 1)$ when no window covers it;
-3. the person's committed assignments on other projects that day are subtracted from that capacity, floored at 0: $\max(\text{capacity}_i(d) - \text{committed}_i(d),\, 0)$.
+1. the day's capacity is the lowest ratio of the `availability_windows` covering $d$, or the base ratio $\min(\text{working\_days\_per\_week} / 5,\, 1)$ when no window covers it;
+2. the person's committed assignments on other projects that day are subtracted from that capacity, floored at 0: $r_i(d) = \max(\text{capacity}_i(d) - \text{committed}_i(d),\, 0)$.
 
 A window describes the person's working pattern (a part-time stint, say), so it replaces the base ratio but never hides load already committed elsewhere.
 
-A scope without dates uses the base ratio.
+Commitments and windows are capped **per period**, while vacations are **averaged** over the scope. One week off doesn't rule someone out of a three-month phase. Instead, the capacity a vacation removes is spread evenly over the scope, as if it were a flat load:
+
+$$v_i = \frac{\displaystyle\sum_{d \in \mathcal{D} \,\cap\, \text{vacations}_i} r_i(d)}{|\mathcal{D}|} \qquad\qquad \text{avail}_i = \max\Bigl(\min_{d \in \mathcal{D}} r_i(d) - v_i,\; 0\Bigr)$$
+
+where $\mathcal{D}$ is the days of the scope's date range. $\text{avail}_i$ is the most FTE the person can hold flat over the scope (`availability.flat_availability`). When only vacations vary over the scope, it equals the day-weighted average of the daily ratios, vacation days counting as 0.
+
+For example, take a four-week phase and a person booked at 0.6 FTE elsewhere in its first two weeks. Their day-weighted average is 0.7, but a flat 0.6 would put them at 1.2 FTE in those weeks. Their availability is 0.4. Someone booked full time for any part of a scope can't be staffed on it at all.
+
+A person is feasible for a scope if $A_i = \lfloor 5 \cdot \text{avail}_i \rfloor \geq 1$. The `available_fte` reported per phase sums the candidates' $A_i / 5$ for that phase alone. A person counts in every phase they could staff, even when overlapping phases compete for them.
+
+A scope without dates uses the base ratio and has no vacation share. It overlaps every other scope.
 
 ### Phased projects
 
 Each phase $t$ is its own scope. All phases are solved in a **single MILP**. Variables become phase-indexed ($d_{ikt}$, $x_{it}$, …), and every phase keeps its own constraints and need $N_t$.
 
-With $w_\text{hand} = 0$ the objective is separable, so the optimum equals solving each phase alone. With $w_\text{hand} > 0$, the FTE a person keeps between consecutive phases is rewarded, for every person feasible in both:
+Phases may overlap in time, and overlapping phases **share each person's availability**. The phases a person can staff cut the timeline into periods at every phase boundary. In each period $\pi$ where two or more of them are active (the set $T_\pi$), the person's summed allocations must fit:
+
+$$\sum_{t \in T_\pi} \sum_k d_{ikt} \;\leq\; \Bigl\lfloor 5 \cdot \max\Bigl(\min_{d \in \pi} r_i(d) - \max_{t \in T_\pi} v_{it},\; 0\Bigr) \Bigr\rfloor$$
+
+Each phase's vacation share $v_{it}$ is spread over that phase, never over the period. When several phases are active, the largest share applies. A period with a single active phase needs no such constraint: that phase's own cap $A_{it}$ is already the lowest over its periods. A phase without dates is active in every period.
+
+Two overlapping phases can then compete for the same person, so together they may staff less than $\sum_t N_t$. Each phase staffs at most its own need, $\sum_{i,k} d_{ikt} \leq N_t$, and the project staffs exactly its joint need:
+
+$$\sum_t \sum_{i,k} d_{ikt} = N_\text{joint}$$
+
+$N_\text{joint}$ is computed like $N$, but over every phase at once under these period constraints. Without overlaps it is $\sum_t N_t$, so every phase staffs exactly its need. With overlaps, the objective decides which phase gets a contested person, and the other phase is reported as not fully covered. `max_score` is still built from each phase's own $N_t$, so it stays an upper bound.
+
+With $w_\text{hand} = 0$ and no overlapping phases, the objective is separable, so the optimum equals solving each phase alone. With $w_\text{hand} > 0$, the FTE a person keeps between consecutive phases is rewarded, for every person feasible in both:
 
 $$h_{it} \geq 0, \qquad h_{it} \leq \frac{1}{5} \sum_k d_{ikt}, \qquad h_{it} \leq \frac{1}{5} \sum_k d_{ik,t+1}$$
 
@@ -377,14 +394,14 @@ When a project has a `start_window`, `solve_pool_over_starts` also picks the sta
 `solve_portfolio` staffs several projects that compete for the same people in **one model**:
 
 - each scope may be staffed **below** its need ($\sum d \leq N$), so competing projects trade staffing instead of making the model infeasible;
-- for each person and each period where two or more of their scopes overlap, their allocations to those scopes must fit their availability over that period (a scope without dates overlaps everything);
+- each person's allocations follow the same period rule as [phased projects](#phased-projects), applied across every scope of every project. Each scope is capped by its own $A_i$. In each period where two or more of the person's scopes are active, their summed allocations must fit that period's lowest working ratio, minus the largest vacation share among those scopes. A scope without dates overlaps everything. A single-project solve and a portfolio of that one project therefore agree on what a person can take on;
 - the objective is **lexicographic** over priority tiers (`critical`, `high`, `medium`, `low`): first the staffed steps of critical projects are maximised and held as a floor, then those of the next tier, and so on, and finally the summed quality of every project minus the headcount tie-break. A higher tier is never short-staffed to benefit a lower one.
 
 Chemistry and handover only count within a project. In the API's batch mode, the selected projects' own assignments are freed and re-optimised, and every other project's assignments count as committed load; projects with a start window are solved at their planned dates.
 
 ### Infeasibility diagnosis
 
-The need is sized to what the pool can staff, so a single-project solve is not expected to be infeasible. As a safety net, if the hard constraints admit no team, the solver reports each phase that can't be staffed to its need on its own:
+The need is sized to what the pool can staff, so a single-project solve is not expected to be infeasible. Overlapping phases that compete for a person don't make it infeasible either: their joint need is sized under the same period constraints. As a safety net, if the hard constraints admit no team, the solver reports each phase that can't be staffed to its need on its own:
 
 | Reason | Meaning |
 |--------|---------|
