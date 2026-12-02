@@ -174,10 +174,10 @@ function CompareProposalsModal({
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? id;
   const memberLabel = (m: AssignedMember) =>
     phased ? `${m.phase_id}: ${nameOf(m.person_id)}` : nameOf(m.person_id);
-  const current = staffingBaseline(
-    assignments,
-    proposals.flatMap((team) => team.members),
-  );
+  const current = staffingBaseline(assignments, {
+    members: proposals.flatMap((team) => team.members),
+    coverage: proposals.flatMap((team) => team.coverage),
+  });
   const columns = [
     { key: "current", title: "Current staffing", team: null, members: current },
     ...proposals.map((team, i) => ({
@@ -291,7 +291,7 @@ function CompareProposalsModal({
                     </td>
                   );
                 }
-                const baseline = staffingBaseline(assignments, team.members);
+                const baseline = staffingBaseline(assignments, team);
                 const baselineKeys = new Set(baseline.map(memberKey));
                 const teamKeys = new Set(team.members.map(memberKey));
                 const added = team.members.filter((m) => !baselineKeys.has(memberKey(m)));

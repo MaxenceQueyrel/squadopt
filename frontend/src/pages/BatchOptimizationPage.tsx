@@ -332,7 +332,7 @@ function BatchResult({
                 coverage={team.coverage}
                 fullyCovered={team.fully_covered}
                 people={people}
-                baseline={staffingBaseline(projectAssignments, team.members)}
+                baseline={staffingBaseline(projectAssignments, team)}
                 phased={(project?.phases.length ?? 0) > 1}
                 startDate={team.start_date}
                 plannedStart={project ? (projectSpan(project)?.start ?? null) : null}

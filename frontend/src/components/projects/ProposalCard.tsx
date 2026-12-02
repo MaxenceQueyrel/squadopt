@@ -4,13 +4,17 @@ import { daysBetween, formatDay } from "@/components/common/dates";
 import { TeamMembers } from "@/components/common/TeamMembers";
 import { Button, Card, colors, IconButton, InfoTip, Modal } from "@/components/common/ui";
 import { CoverageBreakdown } from "@/components/projects/CoverageBreakdown";
-import { formatRawScore, formatScoreRating } from "@/components/projects/staffing";
+import { coveredPhaseIds, formatRawScore, formatScoreRating } from "@/components/projects/staffing";
 import { errorMessage } from "@/services/api";
 import type { AssignedMember, Person, PhaseCoverage } from "@/types";
 
-function replacedScope(members: AssignedMember[], phased: boolean): string {
-  const phaseIds = [...new Set(members.map((m) => m.phase_id))];
+function replacedScope(
+  members: AssignedMember[],
+  coverage: PhaseCoverage[],
+  phased: boolean,
+): string {
   if (!phased) return "the whole project";
+  const phaseIds = [...coveredPhaseIds({ members, coverage })];
   return `${phaseIds.length === 1 ? "phase" : "phases"} ${phaseIds.join(", ")}`;
 }
 
@@ -166,7 +170,7 @@ export function ProposalCard({
           }
         >
           <p style={{ marginTop: 0 }}>
-            This replaces current staffing for {replacedScope(members, phased)}.
+            This replaces current staffing for {replacedScope(members, coverage, phased)}.
           </p>
           {shift && (
             <p style={{ color: colors.warningText }}>

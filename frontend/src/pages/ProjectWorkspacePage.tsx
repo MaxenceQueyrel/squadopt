@@ -445,7 +445,7 @@ export default function ProjectWorkspacePage() {
                       fullyCovered={selectedTeam.fully_covered}
                       scoreNote={deltaVsBest(selectedTeam, result.best)}
                       people={people}
-                      baseline={staffingBaseline(assignments, selectedTeam.members)}
+                      baseline={staffingBaseline(assignments, selectedTeam)}
                       phased={phased}
                       startDate={selectedTeam.start_date}
                       plannedStart={span?.start ?? null}
@@ -462,7 +462,7 @@ export default function ProjectWorkspacePage() {
                         coverage={result.best.coverage}
                         fullyCovered={result.best.fully_covered}
                         people={people}
-                        baseline={staffingBaseline(assignments, result.best.members)}
+                        baseline={staffingBaseline(assignments, result.best)}
                         phased={phased}
                         startDate={result.best.start_date}
                         plannedStart={span?.start ?? null}
@@ -507,7 +507,7 @@ export default function ProjectWorkspacePage() {
                                   fullyCovered={proposal.fully_covered}
                                   scoreNote={deltaVsBest(proposal, result.best)}
                                   people={people}
-                                  baseline={staffingBaseline(assignments, proposal.members)}
+                                  baseline={staffingBaseline(assignments, proposal)}
                                   phased={phased}
                                   startDate={proposal.start_date}
                                   plannedStart={span?.start ?? null}
@@ -532,7 +532,7 @@ export default function ProjectWorkspacePage() {
                   coverage={reviewed.coverage}
                   fullyCovered={reviewed.fully_covered}
                   people={people}
-                  baseline={staffingBaseline(assignments, reviewed.members)}
+                  baseline={staffingBaseline(assignments, reviewed)}
                   phased={phased}
                   startDate={reviewed.start_date}
                   plannedStart={span?.start ?? null}
