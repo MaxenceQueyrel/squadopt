@@ -334,6 +334,13 @@ def test_pool_min_difference_is_clamped_to_team_size(solver, pythonistas):
     assert len(pool) == 3
 
 
+def test_pool_with_nobody_qualified_holds_a_single_empty_team(solver, pythonistas):
+    project = _single(_python(min_level=5), date_range=SPAN)
+    pool = solver.solve_pool(project, pythonistas[2:4], AssignmentWeights(), n_alternatives=2)
+    assert len(pool) == 1
+    assert pool[0].members == []
+
+
 def test_pool_without_alternatives_matches_solve(solver, python_project, pythonistas):
     weights = AssignmentWeights()
     pool = solver.solve_pool(python_project, pythonistas, weights, n_alternatives=0)

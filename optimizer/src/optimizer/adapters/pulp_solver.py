@@ -136,7 +136,9 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
             pool.append(
                 self._result(project.id, phases, members, score=round(pulp.value(quality), 6), max_score=max_score)
             )
-            if len(pool) > n_alternatives:
+            # An empty team (no candidate qualifies for any skill) makes the cut 0 <= 0,
+            # so every further solve would return the same empty team.
+            if len(pool) > n_alternatives or not selected:
                 break
 
             # No-good cut: at least min_difference of this team's (phase, person)
