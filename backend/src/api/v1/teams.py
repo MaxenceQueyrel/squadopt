@@ -172,10 +172,15 @@ def apply_team(
 ):
     """Commits a team proposal as the project's assignments for the phases it covers.
 
-    Existing project assignments for those phases are replaced. A team found
-    at a shifted start (`team.start_date`) first moves the project's whole
-    schedule so it starts on that date, and the project's other assignments
-    move with it; `start_window` is kept. Nothing is written, neither
+    A team covers the phases its members are on and every phase listed in its
+    `coverage`, and the project's existing assignments for those phases are
+    replaced. A solved team lists every phase of the project in its coverage, so
+    applying it replaces all of the project's assignments, including those of a
+    phase it leaves empty; a hand-made team without coverage replaces only the
+    phases its members are on. A team found at a shifted start
+    (`team.start_date`) first moves the project's whole schedule so it starts on
+    that date, and the project's other assignments move with it;
+    `start_window` is kept. Nothing is written, neither
     assignments nor project dates, if any date cannot be resolved or any
     person would exceed 1.0 FTE, or if a member carries a tag the project
     excludes. The project and every assignment change are written in the
@@ -215,7 +220,11 @@ def apply_team(
 
     new_assignments = _resolve_assignments(team, scheduled)
 
-    covered_phase_ids = {member.phase_id for member in team.members}
+    # /solve treated all of the project's assignments as free, so keeping those of a
+    # phase the team leaves empty could over-allocate a person the solve moved.
+    covered_phase_ids = {member.phase_id for member in team.members} | {
+        coverage.phase_id for coverage in team.coverage
+    }
     replaced: list[Assignment] = []
     moved: list[Assignment] = []
     kept: list[Assignment] = []

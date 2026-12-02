@@ -12,25 +12,12 @@ import {
   priorityTones,
   StatTile,
 } from "@/components/common/ui";
-import { InfeasibilityReport } from "@/components/projects/InfeasibilityReport";
 import { WeightSliders } from "@/components/projects/OptimizationPanel";
 import { ProposalCard } from "@/components/projects/ProposalCard";
 import { formatFte, projectSpan, staffingBaseline } from "@/components/projects/staffing";
-import {
-  assignmentsApi,
-  batchInfeasibilityDetail,
-  errorMessage,
-  optimizationApi,
-  teamsApi,
-} from "@/services/api";
+import { assignmentsApi, errorMessage, optimizationApi, teamsApi } from "@/services/api";
 import { useAppStore } from "@/store";
-import type {
-  Assignment,
-  BatchInfeasibilityDetail,
-  BatchOptimizationResponse,
-  Person,
-  Project,
-} from "@/types";
+import type { Assignment, BatchOptimizationResponse, Person, Project } from "@/types";
 
 // The batch solve endpoint accepts 2–10 projects.
 const MIN_BATCH_PROJECTS = 2;
@@ -50,7 +37,6 @@ export default function BatchOptimizationPage() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [solving, setSolving] = useState(false);
   const [result, setResult] = useState<BatchOptimizationResponse | null>(null);
-  const [infeasible, setInfeasible] = useState<BatchInfeasibilityDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmingApplyAll, setConfirmingApplyAll] = useState(false);
   const [applyingAll, setApplyingAll] = useState(false);
@@ -78,7 +64,6 @@ export default function BatchOptimizationPage() {
   const solve = async () => {
     setSolving(true);
     setError(null);
-    setInfeasible(null);
     setResult(null);
     setAppliedAll(false);
     try {
@@ -89,9 +74,7 @@ export default function BatchOptimizationPage() {
         }),
       );
     } catch (e) {
-      const detail = batchInfeasibilityDetail(e);
-      if (detail) setInfeasible(detail);
-      else setError(errorMessage(e));
+      setError(errorMessage(e));
     } finally {
       setSolving(false);
     }
@@ -162,24 +145,6 @@ export default function BatchOptimizationPage() {
           </p>
         )}
       </Card>
-
-      {infeasible && (
-        <section aria-label="Infeasible projects">
-          <h2 style={{ margin: "0 0 0.25rem" }}>No feasible set of teams</h2>
-          <p style={{ color: colors.muted, margin: "0 0 0.75rem" }}>{infeasible.message}</p>
-          {infeasible.projects.map((detail) => {
-            const project = projectById.get(detail.project_id);
-            return (
-              project && (
-                <div key={detail.project_id} style={{ marginBottom: "1rem" }}>
-                  <h3 style={{ margin: 0 }}>{project.name}</h3>
-                  <InfeasibilityReport detail={detail} phased={project.phases.length > 1} />
-                </div>
-              )
-            );
-          })}
-        </section>
-      )}
 
       {result && (
         <BatchResult
@@ -367,7 +332,7 @@ function BatchResult({
                 coverage={team.coverage}
                 fullyCovered={team.fully_covered}
                 people={people}
-                baseline={staffingBaseline(projectAssignments, team.members)}
+                baseline={staffingBaseline(projectAssignments, team)}
                 phased={(project?.phases.length ?? 0) > 1}
                 startDate={team.start_date}
                 plannedStart={project ? (projectSpan(project)?.start ?? null) : null}

@@ -1,7 +1,6 @@
 import axios, { isAxiosError } from "axios";
 import type {
   Assignment,
-  BatchInfeasibilityDetail,
   BatchOptimizationRequest,
   BatchOptimizationResponse,
   InfeasibilityDetail,
@@ -97,18 +96,6 @@ export function infeasibilityDetail(e: unknown): InfeasibilityDetail | null {
     Array.isArray(e.response.data?.detail?.conflicts)
   ) {
     return e.response.data.detail as InfeasibilityDetail;
-  }
-  return null;
-}
-
-/** The per-project reasons a batch solve found no feasible set of teams, or null for any other error. */
-export function batchInfeasibilityDetail(e: unknown): BatchInfeasibilityDetail | null {
-  if (
-    isAxiosError(e) &&
-    e.response?.status === 409 &&
-    Array.isArray(e.response.data?.detail?.projects)
-  ) {
-    return e.response.data.detail as BatchInfeasibilityDetail;
   }
   return null;
 }

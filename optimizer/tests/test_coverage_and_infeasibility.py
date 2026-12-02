@@ -22,6 +22,7 @@ from optimizer.models import (
 
 PERF_ONLY = AssignmentWeights(performance=1.0, chemistry=0.0, growth=0.0, cost=0.0)
 SPAN = DateRange(start=date(2026, 1, 5), end=date(2026, 1, 25))
+LATER = DateRange(start=date(2026, 2, 2), end=date(2026, 2, 22))
 
 
 @pytest.fixture
@@ -93,7 +94,7 @@ def test_skill_staffed_below_its_fte_is_not_met(solver):
 def test_under_filled_phase_reports_staffed_and_available_fte(solver):
     phases = [
         ProjectPhase(id="build", skill_requirements=[_req("python", 0, fte=3.0)], date_range=SPAN),
-        ProjectPhase(id="run", skill_requirements=[_req("python", 0)], date_range=SPAN),
+        ProjectPhase(id="run", skill_requirements=[_req("python", 0)], date_range=LATER),
     ]
     project = ProjectInput(id="proj", phases=phases)
     result = solver.solve(project, [_person("full"), _person("half", availability=0.5)], PERF_ONLY)
@@ -193,8 +194,8 @@ def test_unreachable_need_is_reported(solver, inflated_need):
 
 def test_unreachable_need_is_attributed_to_its_phase(solver, inflated_need):
     phases = [
-        ProjectPhase(id="build", skill_requirements=[_req("python", 0, fte=2.0)]),
-        ProjectPhase(id="run", skill_requirements=[_req("python", 0)]),
+        ProjectPhase(id="build", skill_requirements=[_req("python", 0, fte=2.0)], date_range=SPAN),
+        ProjectPhase(id="run", skill_requirements=[_req("python", 0)], date_range=LATER),
     ]
     project = ProjectInput(id="proj", phases=phases)
     conflicts = _infeasibility(solver, project, [_person("m0"), _person("m1")])

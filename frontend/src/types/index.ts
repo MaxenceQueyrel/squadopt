@@ -139,7 +139,7 @@ export interface OptimizationWeights {
   performance: number; // skill fit & seniority
   chemistry: number; // pairwise affinity
   growth: number; // learning opportunities
-  cost: number; // avoid over-qualification
+  cost: number; // favour junior people
   handover: number; // keep people across consecutive phases
 }
 
@@ -147,6 +147,7 @@ export interface OptimizationRequest {
   project_id: string;
   weights: OptimizationWeights;
   n_alternatives: number; // 0–5 runner-up teams to return after the best one
+  min_difference: number; // 1–5 (phase, person) picks each alternative must drop from every earlier team
 }
 
 // A ranked runner-up team; not persisted until promoted via teamsApi.create.
@@ -220,12 +221,6 @@ export interface BatchOptimizationRequest {
 export interface BatchOptimizationResponse {
   teams: Team[]; // one saved team per project, in project_ids order
   ignored_start_window_project_ids: string[]; // solved at their planned dates
-}
-
-// `detail` of the 409 returned by optimizationApi.solveBatch: only the infeasible projects.
-export interface BatchInfeasibilityDetail {
-  message: string;
-  projects: InfeasibilityDetail[];
 }
 
 export interface User {

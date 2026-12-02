@@ -5,7 +5,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.core.deps import require_org_member, require_permission
 from api.models.project import Project
 from api.models.team import (
-    BatchInfeasibilityDetail,
     BatchOptimizationRequest,
     BatchOptimizationResponse,
     InfeasibilityDetail,
@@ -25,7 +24,7 @@ from optimizer.adapters.pulp_solver import PuLPTeamAssignmentSolver
 from optimizer.domain.solver import (
     AssignmentSolverPort,
     InfeasibleAssignmentError,
-    InfeasiblePortfolioError,
+    SolverError,
 )
 from optimizer.models import (
     AssignmentResult,
@@ -66,6 +65,11 @@ def solve_assignment(
     project = projects_repo.get(request.project_id, organization_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    if project.completed_at is not None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Project '{project.name}' is completed and cannot be optimized",
+        )
 
     people = people_repo.list(organization_id)
 
@@ -95,6 +99,7 @@ def solve_assignment(
                 people_inputs,
                 request.weights,
                 n_alternatives=request.n_alternatives,
+                min_difference=request.min_difference,
             )
         else:
             scan = solver.solve_pool_over_starts(
@@ -103,6 +108,7 @@ def solve_assignment(
                 request.weights,
                 project.start_window,
                 n_alternatives=request.n_alternatives,
+                min_difference=request.min_difference,
             )
             pool = scan.pool
             start_candidates = scan.candidates
@@ -112,6 +118,10 @@ def solve_assignment(
             detail=InfeasibilityDetail(
                 message=str(exc), project_id=exc.project_id, conflicts=exc.conflicts
             ).model_dump(mode="json"),
+        ) from exc
+    except SolverError as exc:
+        raise HTTPException(
+            status_code=503, detail=f"The optimizer could not produce a team: {exc}"
         ) from exc
     best, alternatives = pool[0], pool[1:]
 
@@ -180,8 +190,7 @@ def solve_batch(
 
     Raises:
         HTTPException: 404 if a project is not found; 422 if a project is
-            completed; 409 with a BatchInfeasibilityDetail if no set of teams
-            is feasible.
+            completed; 503 if the solver fails or finds no solution in time.
     """
     projects: list[Project] = []
     for project_id in request.project_ids:
@@ -222,20 +231,9 @@ def solve_batch(
 
     try:
         result = solver.solve_portfolio(portfolio, people_inputs, request.weights)
-    except InfeasiblePortfolioError as exc:
+    except SolverError as exc:
         raise HTTPException(
-            status_code=409,
-            detail=BatchInfeasibilityDetail(
-                message=str(exc),
-                projects=[
-                    InfeasibilityDetail(
-                        message=str(error),
-                        project_id=error.project_id,
-                        conflicts=error.conflicts,
-                    )
-                    for error in exc.project_errors
-                ],
-            ).model_dump(mode="json"),
+            status_code=503, detail=f"The optimizer could not produce a team: {exc}"
         ) from exc
 
     created_at = datetime.now(UTC)

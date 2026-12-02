@@ -6,6 +6,7 @@ import type {
   AvailabilitySegment,
   DateRange,
   Person,
+  PhaseCoverage,
   Project,
   SkillAllocation,
   SkillRequirement,
@@ -197,13 +198,22 @@ export function staffedFte(lanes: StaffingLane[]): { staffed: number; total: num
   return { staffed: roundFte(staffed), total: roundFte(total) };
 }
 
+/** The phases applying a team replaces, as the backend computes them: those its members
+ * are on plus every phase in its coverage. A solved team lists every phase there. */
+export function coveredPhaseIds(team: {
+  members: AssignedMember[];
+  coverage: PhaseCoverage[];
+}): Set<string> {
+  return new Set([...team.coverage.map((c) => c.phase_id), ...team.members.map((m) => m.phase_id)]);
+}
+
 /** Current staffing as team members, limited to the phases `proposed` covers: applying a
  * proposal only replaces those, so other phases are not part of its diff. */
 export function staffingBaseline(
   assignments: Assignment[],
-  proposed: AssignedMember[],
+  proposed: { members: AssignedMember[]; coverage: PhaseCoverage[] },
 ): AssignedMember[] {
-  const covered = new Set(proposed.map((m) => m.phase_id));
+  const covered = coveredPhaseIds(proposed);
   const byKey = new Map<string, AssignedMember>();
   for (const a of assignments) {
     if (!covered.has(a.phase_id)) continue;

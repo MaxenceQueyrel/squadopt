@@ -1,6 +1,8 @@
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
+from optimizer.adapters import pulp_solver
 from optimizer.adapters.pulp_solver import PuLPTeamAssignmentSolver
 from optimizer.domain.solver import InfeasibleAssignmentError
 from optimizer.models import (
@@ -239,6 +241,31 @@ def test_each_feasible_candidate_carries_its_optimum_at_that_start(solver):
     best = next(c for c in scan.candidates if c.start == scan.best_start)
     assert best.team.members == scan.pool[0].members
     assert best.team.score == scan.pool[0].score
+
+
+def test_spent_budget_picks_the_best_of_the_starts_evaluated(solver, monkeypatch):
+    # The clock reads 0 when the scan begins, then 10 and 70 after the first two starts.
+    readings = iter([0.0, 10.0, 70.0])
+    monkeypatch.setattr(pulp_solver, "time", SimpleNamespace(monotonic=lambda: next(readings)))
+    people = [_person("star", python_level=5.0, vacations=[DateRange(start=WEEK_1.start, end=WEEK_2.end)])]
+    people.append(_person("weak", python_level=4.0))
+    window = DateRange(start=WEEK_1.start, end=WEEK_3.start)
+
+    scan = solver.solve_pool_over_starts(_project(), people, AssignmentWeights(), window)
+
+    assert [c.start for c in scan.candidates] == [WEEK_1.start, WEEK_2.start]
+    assert scan.best_start == WEEK_1.start
+    assert [m.person_id for m in scan.pool[0].members] == ["weak"]
+
+
+def test_a_zero_budget_still_evaluates_the_first_start(solver, monkeypatch):
+    monkeypatch.setattr(pulp_solver, "START_SCAN_BUDGET_SECONDS", 0)
+    window = DateRange(start=WEEK_1.start, end=WEEK_3.start)
+
+    scan = solver.solve_pool_over_starts(_project(), [_person("p1")], AssignmentWeights(), window)
+
+    assert [c.start for c in scan.candidates] == [WEEK_1.start]
+    assert scan.best_start == WEEK_1.start
 
 
 def test_plain_solve_pool_leaves_start_date_unset(solver):

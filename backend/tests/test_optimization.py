@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from api.v1 import optimization as optimization_module
-from optimizer.domain.solver import InfeasibleAssignmentError
+from optimizer.domain.solver import InfeasibleAssignmentError, SolverError
 from optimizer.models import InfeasibilityReason, PhaseConflict, Seniority
 from tests.conftest import ONE_FTE_NEED, one_phase
 
@@ -87,6 +87,36 @@ def test_solve_rejects_out_of_range_n_alternatives(
     client, org_headers, project_id, n_alternatives
 ):
     response = _solve(client, org_headers, project_id, n_alternatives=n_alternatives)
+
+    assert response.status_code == 422
+
+
+def test_solve_defaults_to_alternatives_dropping_two_people(
+    client, org_headers, project_id
+):
+    body = _solve(client, org_headers, project_id, n_alternatives=5).json()
+
+    assert len(body["alternatives"]) == 2
+
+
+def test_solve_with_min_difference_one_returns_more_alternatives(
+    client, org_headers, project_id
+):
+    body = _solve(
+        client, org_headers, project_id, n_alternatives=5, min_difference=1
+    ).json()
+
+    teams = [body["best"], *body["alternatives"]]
+    assert len(body["alternatives"]) == 5
+    member_sets = [frozenset(m["person_id"] for m in t["members"]) for t in teams]
+    assert len(set(member_sets)) == len(teams)
+
+
+@pytest.mark.parametrize("min_difference", [0, 6])
+def test_solve_rejects_out_of_range_min_difference(
+    client, org_headers, project_id, min_difference
+):
+    response = _solve(client, org_headers, project_id, min_difference=min_difference)
 
     assert response.status_code == 422
 
@@ -340,6 +370,35 @@ def test_solve_returns_409_with_conflicts_when_no_team_is_feasible(
     assert client.get("/api/v1/teams/", headers=org_headers).json() == []
 
 
+def test_solve_returns_503_when_the_solver_fails(
+    client, org_headers, project_id, monkeypatch
+):
+    def raise_solver_error(*args, **kwargs):
+        raise SolverError("CBC found no solution within 10s.")
+
+    monkeypatch.setattr(optimization_module.solver, "solve_pool", raise_solver_error)
+
+    response = _solve(client, org_headers, project_id)
+
+    assert response.status_code == 503
+    assert "CBC found no solution" in response.json()["detail"]
+    assert client.get("/api/v1/teams/", headers=org_headers).json() == []
+
+
+def test_solve_rejects_a_completed_project(client, org_headers):
+    project = client.post(
+        "/api/v1/projects/",
+        json={"name": "Done", "phases": one_phase(), "completed_at": "2026-10-01"},
+        headers=org_headers,
+    ).json()
+
+    response = _solve(client, org_headers, project["id"])
+
+    assert response.status_code == 422
+    assert "completed" in response.json()["detail"]
+    assert client.get("/api/v1/teams/", headers=org_headers).json() == []
+
+
 WEEK_1 = {"start": "2026-01-05", "end": "2026-01-11"}
 WEEK_2 = {"start": "2026-01-12", "end": "2026-01-18"}
 WEEK_3 = {"start": "2026-01-19", "end": "2026-01-25"}
@@ -396,6 +455,25 @@ def test_solve_with_window_scans_weekly_starts(client, org_headers, project_id):
     assert all(a["start_date"] == WEEK_1["start"] for a in body["alternatives"])
     saved = client.get(f"/api/v1/teams/{body['best']['id']}", headers=org_headers)
     assert saved.json()["start_date"] == WEEK_1["start"]
+
+
+def test_solve_with_window_passes_min_difference(client, org_headers, project_id):
+    project = client.get(f"/api/v1/projects/{project_id}", headers=org_headers).json()
+    client.put(
+        f"/api/v1/projects/{project_id}",
+        json={
+            **project,
+            "phases": [{**project["phases"][0], "date_range": WEEK_1}],
+            "start_window": WINDOW,
+        },
+        headers=org_headers,
+    )
+
+    body = _solve(
+        client, org_headers, project_id, n_alternatives=5, min_difference=1
+    ).json()
+
+    assert len(body["alternatives"]) == 5
 
 
 def test_solve_with_window_skips_infeasible_starts(client, org_headers, monkeypatch):

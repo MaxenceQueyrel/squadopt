@@ -1,3 +1,4 @@
+import itertools
 from datetime import date
 
 import pytest
@@ -17,6 +18,8 @@ from optimizer.models import (
 )
 
 SPAN = DateRange(start=date(2026, 1, 5), end=date(2026, 1, 25))
+# Undated phases overlap everything, so stages that may reuse a person run one after the other.
+LATER = DateRange(start=date(2026, 2, 2), end=date(2026, 2, 22))
 PERF_ONLY = AssignmentWeights(performance=1.0, chemistry=0.0, growth=0.0, cost=0.0)
 
 
@@ -183,9 +186,29 @@ def test_availability_left_by_assignments_is_floored_to_the_grid(solver, project
     assert _allocations(result) == pytest.approx({"p1": 0.4, "p2": 0.6})
 
 
+def test_assignment_is_subtracted_from_window_ratio(solver, project, people):
+    project.phases[0].date_range = SPAN
+    project.phases[0].skill_requirements = [_python(max_people=2)]
+    people[0].availability_windows = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 31), ratio=0.6)]
+    people[0].assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 31), ratio=0.4)]
+    result = solver.solve(project, people, PERF_ONLY)
+    assert _allocations(result) == pytest.approx({"p1": 0.2, "p2": 0.8})
+
+
+def test_assignment_filling_the_window_ratio_excludes_person(solver, project, people):
+    project.phases[0].date_range = SPAN
+    project.phases[0].skill_requirements = [_python(max_people=2)]
+    people[0].availability_windows = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 31), ratio=0.6)]
+    people[0].assignments = [AvailabilityWindow(start=date(2026, 1, 1), end=date(2026, 1, 31), ratio=0.6)]
+    result = solver.solve(project, people, PERF_ONLY)
+    assert _allocations(result) == {"p2": 1.0}
+
+
 def test_phases_produce_tagged_members_and_summed_score(solver, people):
-    phase1 = ProjectPhase(id="stage-1", skill_requirements=[_python(min_level=4)])
-    phase2 = ProjectPhase(id="stage-2", skill_requirements=[SkillRequirement(id="react", min_level=3, fte=1.0)])
+    phase1 = ProjectPhase(id="stage-1", skill_requirements=[_python(min_level=4)], date_range=SPAN)
+    phase2 = ProjectPhase(
+        id="stage-2", skill_requirements=[SkillRequirement(id="react", min_level=3, fte=1.0)], date_range=LATER
+    )
     project = ProjectInput(id="proj-test", phases=[phase1, phase2])
 
     result = solver.solve(project, people, PERF_ONLY)
@@ -223,8 +246,10 @@ def test_handover_keeps_same_person_across_phases(solver):
             skills=[SkillLevel(id="python", level=3), SkillLevel(id="react", level=5)],
         ),
     ]
-    phase1 = ProjectPhase(id="stage-1", skill_requirements=[_python()])
-    phase2 = ProjectPhase(id="stage-2", skill_requirements=[SkillRequirement(id="react", min_level=3, fte=1.0)])
+    phase1 = ProjectPhase(id="stage-1", skill_requirements=[_python()], date_range=SPAN)
+    phase2 = ProjectPhase(
+        id="stage-2", skill_requirements=[SkillRequirement(id="react", min_level=3, fte=1.0)], date_range=LATER
+    )
     project = ProjectInput(id="proj-test", phases=[phase1, phase2])
 
     independent = solver.solve(project, candidates, PERF_ONLY)
@@ -309,6 +334,13 @@ def test_pool_min_difference_is_clamped_to_team_size(solver, pythonistas):
     assert len(pool) == 3
 
 
+def test_pool_with_nobody_qualified_holds_a_single_empty_team(solver, pythonistas):
+    project = _single(_python(min_level=5), date_range=SPAN)
+    pool = solver.solve_pool(project, pythonistas[2:4], AssignmentWeights(), n_alternatives=2)
+    assert len(pool) == 1
+    assert pool[0].members == []
+
+
 def test_pool_without_alternatives_matches_solve(solver, python_project, pythonistas):
     weights = AssignmentWeights()
     pool = solver.solve_pool(python_project, pythonistas, weights, n_alternatives=0)
@@ -319,7 +351,10 @@ def test_pool_without_alternatives_matches_solve(solver, python_project, pythoni
 def test_pool_cut_spans_all_phases(solver, pythonistas, handover):
     # Two single-seat phases: a cut of 2 must be met across the whole project, so
     # an alternative may keep one phase's pick and change only the other.
-    phases = [ProjectPhase(id=f"stage-{k}", skill_requirements=[_python(min_level=1)]) for k in (1, 2)]
+    phases = [
+        ProjectPhase(id=f"stage-{k}", skill_requirements=[_python(min_level=1)], date_range=date_range)
+        for k, date_range in ((1, SPAN), (2, LATER))
+    ]
     project = ProjectInput(id="proj-test", phases=phases)
     weights = AssignmentWeights(handover=handover)
 
@@ -411,6 +446,27 @@ def test_chemistry_does_not_reward_adding_people(solver):
     assert result.score == pytest.approx(result.max_score)
 
 
+@pytest.mark.parametrize("order", list(itertools.permutations(["x", "y", "z"])))
+def test_one_way_affinities_do_not_depend_on_candidate_order(solver, order):
+    # Pair affinities are the mean of both directions: x-y is (-5 + 3) / 2 = -1,
+    # y-z is (0 + 4) / 2 = 2 and x-z is 0, so {y, z} is the only best team.
+    affinities = {"x": {"y": -5.0}, "y": {"x": 3.0}, "z": {"y": 4.0}}
+    candidates = [
+        PersonInput(
+            id=person_id,
+            seniority=Seniority.SENIOR,
+            skills=[SkillLevel(id="python", level=4)],
+            affinities=affinities[person_id],
+        )
+        for person_id in order
+    ]
+    project = _single(_python(fte=2.0, max_people=2))
+    weights = AssignmentWeights(performance=0.0, growth=0.0, cost=0.0, chemistry=1.0)
+    result = solver.solve(project, candidates, weights)
+    assert _allocations(result) == pytest.approx({"y": 1.0, "z": 1.0})
+    assert result.score == pytest.approx(2.0)
+
+
 def test_single_fte_is_not_split_between_friends(solver, people):
     project = _single(_python(max_people=2))
     result = solver.solve(project, people, AssignmentWeights(performance=0.0, growth=0.0, cost=0.0, chemistry=1.0))
@@ -427,7 +483,10 @@ def test_under_capacity_pool_is_capped(solver):
 
 
 def test_handover_rewards_retained_fte(solver):
-    phases = [ProjectPhase(id=f"stage-{k}", skill_requirements=[_python(min_level=1)]) for k in (1, 2)]
+    phases = [
+        ProjectPhase(id=f"stage-{k}", skill_requirements=[_python(min_level=1)], date_range=date_range)
+        for k, date_range in ((1, SPAN), (2, LATER))
+    ]
     project = ProjectInput(id="proj-test", phases=phases)
     candidates = [_person("a", python_level=5.0), _person("b", python_level=5.0)]
     weights = PERF_ONLY.model_copy(update={"handover": 1.0})

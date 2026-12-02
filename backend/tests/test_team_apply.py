@@ -531,3 +531,120 @@ def test_shift_that_over_allocates_a_moved_assignment_writes_nothing(
     assert "bob" in response.json()["detail"]
     assert _get_project(client, org_headers, project_id) == before_project
     assert _list_assignments(client, org_headers) == before_assignments
+
+
+def _book(client, headers, person_id, ratio, start, end):
+    response = client.post(
+        "/api/v1/assignments/",
+        json={
+            "person_id": person_id,
+            "project_id": "other-project",
+            "ratio": ratio,
+            "start": start,
+            "end": end,
+            "phase_id": "main",
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201
+
+
+def _solve_best(client, headers, project_id):
+    response = client.post(
+        "/api/v1/optimization/solve",
+        json={"project_id": project_id, "n_alternatives": 0},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    return response.json()["best"]
+
+
+def test_solved_team_of_people_busy_part_of_the_phase_applies(client, org_headers):
+    # Busy at 0.6 FTE for the first half of the phase, each person averages 0.7 FTE
+    # over it, but a flat share above 0.4 would exceed 1.0 FTE in that half.
+    for person_id in ("alice", "bob", "carol"):
+        _book(client, org_headers, person_id, 0.6, "2026-01-05", "2026-01-18")
+    project_id = _create_project(
+        client,
+        org_headers,
+        phases=[
+            {
+                "id": "main",
+                "skill_requirements": [{**ONE_FTE_NEED, "max_people": 3}],
+                "date_range": {"start": "2026-01-05", "end": "2026-02-01"},
+            }
+        ],
+    )
+
+    best = _solve_best(client, org_headers, project_id)
+
+    assert sorted(m["fte_allocation"] for m in best["members"]) == [0.2, 0.4, 0.4]
+    assert _apply(client, org_headers, best["id"]).status_code == 201
+
+
+def test_solved_team_for_overlapping_phases_applies(client, org_headers):
+    # Only alice is free, and both phases run at once: she can staff one of them.
+    for person_id in ("bob", "carol"):
+        _book(client, org_headers, person_id, 1.0, "2026-01-05", "2026-02-01")
+    span = {"start": "2026-01-05", "end": "2026-02-01"}
+    project_id = _create_project(
+        client,
+        org_headers,
+        phases=[
+            {"id": "design", "skill_requirements": [ONE_FTE_NEED], "date_range": span},
+            {"id": "build", "skill_requirements": [ONE_FTE_NEED], "date_range": span},
+        ],
+    )
+
+    best = _solve_best(client, org_headers, project_id)
+
+    assert [(m["person_id"], m["fte_allocation"]) for m in best["members"]] == [
+        ("alice", 1.0)
+    ]
+    assert _apply(client, org_headers, best["id"]).status_code == 201
+
+
+def test_solved_team_replaces_the_assignments_of_a_phase_it_leaves_empty(
+    client, org_headers
+):
+    # Alice already holds both overlapping phases at 0.6 + 0.4. The re-solve frees
+    # her and gives one phase her full time, so the other phase's old assignment
+    # must go, or she would be at 1.4 FTE.
+    for person_id in ("bob", "carol"):
+        _book(client, org_headers, person_id, 1.0, "2026-01-05", "2026-02-01")
+    span = {"start": "2026-01-05", "end": "2026-02-01"}
+    project_id = _create_project(
+        client,
+        org_headers,
+        phases=[
+            {"id": "design", "skill_requirements": [ONE_FTE_NEED], "date_range": span},
+            {"id": "build", "skill_requirements": [ONE_FTE_NEED], "date_range": span},
+        ],
+    )
+    current_team = _create_team(
+        client,
+        org_headers,
+        project_id,
+        [
+            {"person_id": "alice", "fte_allocation": 0.6, "phase_id": "design"},
+            {"person_id": "alice", "fte_allocation": 0.4, "phase_id": "build"},
+        ],
+    )
+    assert _apply(client, org_headers, current_team).status_code == 201
+
+    best = _solve_best(client, org_headers, project_id)
+
+    # Which phase gets her is up to the solver's tie-break.
+    phase = best["members"][0]["phase_id"]
+    assert phase in {"design", "build"}
+    assert [(m["person_id"], m["fte_allocation"]) for m in best["members"]] == [
+        ("alice", 1.0)
+    ]
+    assert {c["phase_id"] for c in best["coverage"]} == {"design", "build"}
+    response = _apply(client, org_headers, best["id"])
+    assert response.status_code == 201
+    assert {
+        (a["person_id"], a["phase_id"], a["ratio"])
+        for a in _list_assignments(client, org_headers)
+        if a["project_id"] == project_id
+    } == {("alice", phase, 1.0)}

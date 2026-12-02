@@ -138,9 +138,9 @@ def test_assignment_reduces_computed_availability(client, org_headers):
     ]
 
 
-def test_availability_window_overrides_assignment_reduction(client, org_headers):
+def test_assignment_reduces_availability_window_ratio(client, org_headers):
     window = AvailabilityWindow(
-        start=date(2026, 1, 1), end=date(2026, 1, 5), ratio=0.0
+        start=date(2026, 1, 1), end=date(2026, 1, 5), ratio=0.8
     ).model_dump(mode="json")
     person = _create_person(client, org_headers, availability_windows=[window])
     seed_project(org_headers["X-Organization-Id"], "project-1")
@@ -169,7 +169,7 @@ def test_availability_window_overrides_assignment_reduction(client, org_headers)
         {
             "person_id": person["id"],
             "segments": [
-                {"start": "2026-01-01", "end": "2026-01-05", "ratio": 0.0},
+                {"start": "2026-01-01", "end": "2026-01-05", "ratio": 0.4},
                 {"start": "2026-01-06", "end": "2026-01-10", "ratio": 0.6},
             ],
         }

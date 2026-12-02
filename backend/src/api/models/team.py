@@ -61,6 +61,7 @@ class OptimizationRequest(BaseModel):
     project_id: str
     weights: AssignmentWeights = AssignmentWeights()
     n_alternatives: int = Field(default=2, ge=0, le=5)
+    min_difference: int = Field(default=2, ge=1, le=5)
 
 
 # The API counterpart of optimizer.models.StartCandidate: its team is a TeamProposal,
@@ -109,18 +110,6 @@ class BatchOptimizationRequest(BaseModel):
 class BatchOptimizationResponse(BaseModel):
     teams: list[Team]
     ignored_start_window_project_ids: list[str] = []
-
-
-class BatchInfeasibilityDetail(BaseModel):
-    """The `detail` body of a 409 returned when a batch solve admits no set of teams.
-
-    Attributes:
-        message: Human-readable summary of the failure.
-        projects: One entry per infeasible project, in request order.
-    """
-
-    message: str
-    projects: list[InfeasibilityDetail]
 
 
 class ApplyBatchRequest(BaseModel):

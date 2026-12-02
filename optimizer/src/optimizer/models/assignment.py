@@ -14,7 +14,9 @@ class AssignmentWeights(BaseModel):
         description="Weight for pairwise affinity between members.",
     )
     growth: float = Field(default=0.25, ge=0, le=1, description="Weight for learning opportunities.")
-    cost: float = Field(default=0.25, ge=0, le=1, description="Weight for avoiding over-qualification.")
+    cost: float = Field(
+        default=0.25, ge=0, le=1, description="Weight for favouring junior people, a proxy for a lower cost."
+    )
     preference: float = Field(
         default=0.0, ge=0, le=1, description="Weight for alignment with the person's stated skill preferences."
     )
