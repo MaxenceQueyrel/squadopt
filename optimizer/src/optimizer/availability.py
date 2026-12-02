@@ -16,34 +16,6 @@ def base_availability_ratio(person: PersonInput) -> float:
     return min(person.working_days_per_week / 5, 1.0)
 
 
-def effective_availability(
-    person: PersonInput, date_range: DateRange | None, assignments: list[AvailabilityWindow] | None = None
-) -> float:
-    """Computes the person's availability ratio over a phase's calendar span.
-
-    Each day's ratio is resolved as follows: a day inside person.vacations is 0;
-    otherwise the day's capacity is the minimum ratio of the
-    person.availability_windows covering it, or the base ratio from the working
-    pattern when no window covers it, minus the summed ratios of the overlapping
-    assignments, floored at 0.
-
-    Args:
-        person: The candidate person, with their working pattern, vacations and
-            availability windows.
-        date_range: The span to average over, e.g. a phase's date_range. None means no
-            date constraint.
-        assignments: The person's active project commitments, as date-ranged ratios of
-            FTE, subtracted from the day's capacity on days no vacation covers.
-
-    Returns:
-        The day-weighted average of the daily ratios across date_range. If date_range
-        is None, returns the base ratio from the working pattern.
-    """
-    if date_range is None:
-        return base_availability_ratio(person)
-    return _weighted_ratio_sum(person, date_range, assignments) / _days_in(date_range)
-
-
 def daily_availability(
     person: PersonInput, date_range: DateRange, assignments: list[AvailabilityWindow] | None = None
 ) -> list[tuple[date, date, float]]:
@@ -108,9 +80,9 @@ def vacation_share(
     Returns:
         The day-weighted share of FTE lost to vacations: the sum, over vacation days in
         date_range, of the ratio the day would have had without the vacation, divided by
-        the number of days in date_range. 0.0 if date_range is None. Together with
-        lowest_availability's daily ratios, it gives back effective_availability: the
-        mean of those ratios minus this share.
+        the number of days in date_range. 0.0 if date_range is None. The mean of
+        lowest_availability's daily ratios minus this share is the day-weighted average
+        availability over date_range.
     """
     if date_range is None:
         return 0.0
@@ -147,15 +119,6 @@ def flat_availability(
 
 def _days_in(date_range: DateRange) -> int:
     return (date_range.end - date_range.start).days + 1
-
-
-def _weighted_ratio_sum(
-    person: PersonInput, date_range: DateRange, assignments: list[AvailabilityWindow] | None = None
-) -> float:
-    return sum(
-        ((seg_end - seg_start).days + 1) * ratio
-        for seg_start, seg_end, ratio in _segments(person, date_range, assignments)
-    )
 
 
 def _clip_to_range(date_range: DateRange, windows: list[AvailabilityWindow]) -> list[tuple[date, date, float]]:

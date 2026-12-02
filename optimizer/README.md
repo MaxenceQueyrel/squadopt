@@ -46,7 +46,7 @@ optimizer/
 │   ├── objectives.py       Per-(person, skill) scoring (level, growth, cost, preference)
 │   ├── constraints.py     Feasibility filter (flat availability of at least one step)
 │   ├── coverage.py        FTE and per-skill coverage of a selected team
-│   ├── availability.py    Daily FTE availability, its day-weighted average, and the flat cap over a date range
+│   ├── availability.py    Daily FTE availability, its lowest day, vacation share, and the flat cap over a date range
 │   ├── schedule.py        Schedule anchor and rigid shift of a project's dates
 │   ├── domain/
 │   │   └── solver.py        AssignmentSolverPort — abstract interface callers depend on
