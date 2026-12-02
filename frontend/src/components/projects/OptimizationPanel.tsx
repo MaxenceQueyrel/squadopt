@@ -180,7 +180,7 @@ export function OptimizationPanel({
             </option>
           ))}
         </select>
-        {minDifference === 1 ? "person" : "people"} per alternative
+        {minDifference === 1 ? "assignment" : "assignments"} per alternative
       </label>
       {error && (
         <p role="alert" style={{ color: colors.danger, marginTop: "0.75rem" }}>

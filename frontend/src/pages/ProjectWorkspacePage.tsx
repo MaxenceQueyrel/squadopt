@@ -648,7 +648,7 @@ function AlternativesShortfall({
   return (
     <p style={{ margin: "0.75rem 0 0", fontSize: "0.88rem", color: colors.muted }}>
       Only {found} of {requested} alternatives differ by at least {minDifference}{" "}
-      {minDifference === 1 ? "person" : "people"}.
+      {minDifference === 1 ? "assignment" : "assignments"}.
       {minDifference > 1 && " Lower “Swap at least” in the optimization panel to see closer teams."}
     </p>
   );

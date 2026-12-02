@@ -186,7 +186,7 @@ test("a tight pool reports missing alternatives until fewer swaps are required",
   await expect(swaps).toHaveValue("2");
   await panel.getByRole("button", { name: "Find optimal team" }).click();
   await expect(
-    page.getByText(/^Only 0 of 2 alternatives differ by at least 2 people\./),
+    page.getByText(/^Only 0 of 2 alternatives differ by at least 2 assignments\./),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: /^Show \d alternative/ })).toHaveCount(0);
 
