@@ -387,7 +387,7 @@ Both `n_alternatives` (0–5) and `min_difference` (1–5) come from the `/optim
 
 ### Flexible start window
 
-When a project has a `start_window`, `solve_pool_over_starts` also picks the start date. Candidate starts are weekly from the window's start to its end; the API caps the window at 52 candidates. At each candidate, the whole schedule (every phase's date range) is shifted rigidly so its earliest date lands on the candidate, and the optimum is solved there. Candidates rank fully covered first, then highest score, then earliest start. The full pool of alternatives is built at the best start only. The scan has a 60 s budget (`START_SCAN_BUDGET_SECONDS`): once spent, the remaining starts are skipped and left out of the candidates, and the best start is chosen among those evaluated.
+When a project has a `start_window`, `solve_pool_over_starts` also picks the start date. Candidate starts are weekly from the window's start to its end; the API caps the window at 52 candidates. At each candidate, the whole schedule (every phase's date range) is shifted rigidly so its earliest date lands on the candidate, and the optimum is solved there. Candidates rank fully covered first, then highest score, then earliest start. The full pool of alternatives is built at the best start only. The scan has a 60 s budget (`START_SCAN_BUDGET_SECONDS`): once spent, the remaining starts are skipped and left out of the candidates, and the best start is chosen among those evaluated. If every start evaluated by then is infeasible, the solve reports the project as infeasible (409), even though a skipped later start might have been feasible.
 
 ### Portfolio (batch) solve
 
