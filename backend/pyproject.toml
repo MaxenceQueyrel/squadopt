@@ -3,6 +3,7 @@ name = "squadopt-api"
 version = "0.1.0"
 description = "FastAPI application layer for SquadOpt"
 requires-python = ">=3.12"
+license = "AGPL-3.0-only"
 dependencies = [
     "squadopt-optimizer",
     "fastapi>=0.121.0",
