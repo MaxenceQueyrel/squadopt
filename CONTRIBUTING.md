@@ -6,20 +6,15 @@ Thanks for your interest in SquadOpt. This guide covers what you need to sign, h
 
 Before a pull request from an outside contributor can be merged, its author must sign the [Contributor License Agreement](CLA.md). You keep the copyright in your work. The CLA gives the project the right to distribute your contribution under the [AGPL](LICENSE) and under the commercial license described in the [README](README.md#commercial-license), and to relicense it later.
 
-Signing takes one comment:
+Signing takes one click, through [CLA Assistant](https://cla-assistant.io):
 
-1. Open your pull request. The **CLA** check comments on it and stays red until every commit author has signed.
-2. Read [CLA.md](CLA.md), then post this exact comment on the pull request:
-
-   ```
-   I have read the CLA Document and I hereby sign the CLA
-   ```
-
-3. The check records your GitHub username and turns green. You sign once, and it covers your later pull requests too. If the check doesn't update, comment `recheck`.
+1. Open your pull request. CLA Assistant comments on it with a link, and its `license/cla` check stays pending until every commit author has signed.
+2. Read [CLA.md](CLA.md), follow the link, sign in with GitHub and accept the agreement.
+3. The check turns green. You sign once, and it covers your later pull requests too. If the check doesn't update, use the "recheck" link in CLA Assistant's comment.
 
 Every commit author on the pull request needs to sign, so make sure your commits use an email linked to your GitHub account.
 
-Maintainers: the check stores signatures on the `cla-signatures` branch. The action creates the signatures file but not the branch, so create the branch once (for example from `main`) before the first pull request, or the check fails.
+Maintainers: the check comes from the CLA Assistant GitHub App, set up once at [cla-assistant.io](https://cla-assistant.io) for this repository, with the text of [CLA.md](CLA.md) in a GitHub Gist. Signatures are stored by CLA Assistant, not in this repository. If CLA.md changes, update the Gist too.
 
 ## Before you start
 
@@ -61,6 +56,6 @@ Code conventions (typing, docstrings, module boundaries) are in [CLAUDE.md](CLAU
 ## How pull requests are reviewed
 
 - [CI](README.md#continuous-integration) runs lint, type checks, tests and the frontend build on every pull request. All jobs must pass.
-- The **CLA** check must pass.
+- The `license/cla` check must pass.
 - The maintainer reviews the change for correctness, scope and the conventions above, and may ask for changes. Push follow-up commits to the same branch; the checks run again.
 - Once approved, the maintainer merges the pull request into `dev`.

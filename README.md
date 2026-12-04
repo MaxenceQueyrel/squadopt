@@ -199,7 +199,7 @@ Every pull request (and every push to `main`/`dev`) runs [.github/workflows/ci.y
 | `build-frontend` | `bun run build` (`tsc -b && vite build`) |
 | `e2e` | `make test-e2e` (Playwright), which provisions its own Postgres — only on pushes to `main` or a manual [workflow dispatch](../../actions/workflows/ci.yml), since it spins up the full stack |
 
-Pull requests also run [.github/workflows/cla.yml](.github/workflows/cla.yml), which checks that every commit author has signed the [Contributor License Agreement](CLA.md) (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+Pull requests also get a `license/cla` check from the [CLA Assistant](https://cla-assistant.io) GitHub App, which checks that every commit author has signed the [Contributor License Agreement](CLA.md) (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 A job failing blocks the PR from merging once branch protection on `main`/`dev` requires these checks (Settings → Branches → Branch protection rules → "Require status checks to pass").
 

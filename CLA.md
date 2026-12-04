@@ -4,7 +4,7 @@ Version 1.0
 
 Thank you for contributing to SquadOpt (the "Project"), maintained by Maxence Queyrel (the "Maintainer"). This Contributor License Agreement (the "Agreement") states the terms under which You give Your Contributions to the Project. It lets the Maintainer distribute the Project under the GNU Affero General Public License v3.0 and, at the same time, offer it under a commercial license. You keep the copyright in Your Contributions.
 
-Read it before you sign. You sign it by posting the comment the CLA bot asks for on Your first pull request. Your signature covers every Contribution You submit to the Project, past and future.
+Read it before you sign. You sign it through the CLA Assistant link posted on Your first pull request. Your signature covers every Contribution You submit to the Project, past and future.
 
 ## 1. Definitions
 
@@ -46,8 +46,6 @@ Apart from the licenses granted above, You keep all right, title and interest in
 
 ## 8. Signing
 
-You sign this Agreement by posting this exact comment on a pull request to the Project:
+You sign this Agreement by following the CLA Assistant link posted on a pull request to the Project, signing in with GitHub and accepting the Agreement.
 
-> I have read the CLA Document and I hereby sign the CLA
-
-The CLA bot records Your GitHub username, the pull request and the date of signature. If You sign on behalf of a legal entity, say so in the same pull request and name the entity.
+CLA Assistant records Your GitHub username and the date of signature. If You sign on behalf of a legal entity, say so in the same pull request and name the entity.
