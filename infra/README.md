@@ -118,6 +118,27 @@ In the dev stack, Postgres itself (`POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES
 
 ---
 
+## Solver time limits
+
+Two backend variables bound how long an optimization request runs:
+
+| Variable | Default | Bounds |
+|----------|---------|--------|
+| `SOLVER_TIME_LIMIT_SECONDS` | `10` | Each CBC call. A call that times out with a solution keeps the best one found; one without any solution fails the request with 503 |
+| `SOLVER_START_SCAN_BUDGET_SECONDS` | `60` | The start-date scan of a project with a `start_window`, as a whole. The start in progress and the final pool at the best start run past it |
+
+A request makes several CBC calls, so its worst case is a multiple of the per-call limit. With `P` phases and `n_alternatives` alternatives:
+
+- `POST /api/v1/optimization/solve` without a start window: about `(P + 2 + n_alternatives) × SOLVER_TIME_LIMIT_SECONDS`.
+- With a start window, add the scan: about `SOLVER_START_SCAN_BUDGET_SECONDS + (2P + 4 + n_alternatives) × SOLVER_TIME_LIMIT_SECONDS`, i.e. 210 s for 3 phases and 5 alternatives at the defaults.
+- `POST /api/v1/optimization/solve-batch`: about `(total phases across the projects + 5) × SOLVER_TIME_LIMIT_SECONDS`.
+
+These assume every call runs to its limit. Most calls (capacity models, small teams) take milliseconds, so real requests finish far sooner.
+
+The production frontend proxies `/api/` with `proxy_read_timeout 300s` ([frontend/nginx.conf](../frontend/nginx.conf)). If a request outlasts it, nginx answers 504 while the backend keeps solving. When raising either solver variable, raise `proxy_read_timeout` above the new worst case, and do the same for any load balancer or ingress in front of the stack.
+
+---
+
 ## Future
 
 - **k8s/** — Kubernetes manifests and a Helm chart are planned.

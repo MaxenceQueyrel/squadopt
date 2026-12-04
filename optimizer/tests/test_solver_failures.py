@@ -76,7 +76,11 @@ def test_colliding_person_ids_solve_with_pair_and_handover_variables(solver):
     assert result.fully_covered
 
 
-def test_every_cbc_call_has_the_time_limit_and_gap(solver, pool, monkeypatch):
+@pytest.mark.parametrize(
+    ("solver", "time_limit"),
+    [(PuLPTeamAssignmentSolver(), SOLVER_TIME_LIMIT_SECONDS), (PuLPTeamAssignmentSolver(time_limit_seconds=3), 3)],
+)
+def test_every_cbc_call_has_the_time_limit_and_gap(solver, time_limit, pool, monkeypatch):
     commands = []
     original = pulp.LpProblem.solve
 
@@ -91,8 +95,24 @@ def test_every_cbc_call_has_the_time_limit_and_gap(solver, pool, monkeypatch):
     )
 
     assert commands
-    assert all(c.timeLimit == SOLVER_TIME_LIMIT_SECONDS for c in commands)
+    assert all(c.timeLimit == time_limit for c in commands)
     assert all(c.optionsDict["gapRel"] == SOLVER_GAP_REL for c in commands)
+
+
+def test_a_tiny_time_limit_raises_solver_error(pool, monkeypatch):
+    # A real sub-millisecond CBC run sometimes reports the model infeasible instead of
+    # unsolved, so the timeout is simulated once CBC receives the configured limit.
+    commands = []
+
+    def times_out(self, solver=None, **kwargs):
+        commands.append(solver)
+        return _no_solution(self)
+
+    monkeypatch.setattr(pulp.LpProblem, "solve", times_out)
+
+    with pytest.raises(SolverError, match=r"within 0\.001s"):
+        PuLPTeamAssignmentSolver(time_limit_seconds=0.001).solve(_project(), pool, PERF_ONLY)
+    assert [c.timeLimit for c in commands] == [0.001]
 
 
 def test_cbc_crash_raises_solver_error(solver, pool, monkeypatch):

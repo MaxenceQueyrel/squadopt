@@ -1,6 +1,6 @@
 from typing import Self
 
-from pydantic import model_validator
+from pydantic import NonNegativeFloat, PositiveFloat, model_validator
 from pydantic_settings import BaseSettings
 
 DEFAULT_JWT_SECRET = "change-me"
@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     jwt_secret: str = DEFAULT_JWT_SECRET
     jwt_access_ttl_minutes: int = 15
     refresh_ttl_days: int = 30
+    solver_time_limit_seconds: PositiveFloat = 10
+    solver_start_scan_budget_seconds: NonNegativeFloat = 60
 
     # hide_input_in_errors: a validation error must not echo DATABASE_URL or
     # JWT_SECRET into the logs.
