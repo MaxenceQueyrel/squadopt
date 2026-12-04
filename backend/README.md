@@ -55,6 +55,8 @@ Export them, or set them in `backend/.env` (copy from `.env.example`), which the
 | `JWT_SECRET` | `change-me` | Signing secret for access/refresh tokens. The backend refuses to start with the default unless `DEBUG=true` |
 | `JWT_ACCESS_TTL_MINUTES` | `15` | Access token lifetime |
 | `REFRESH_TTL_DAYS` | `30` | Refresh token lifetime |
+| `SOLVER_TIME_LIMIT_SECONDS` | `10` | Time limit of each CBC call. A call that times out without any solution fails the solve with 503 |
+| `SOLVER_START_SCAN_BUDGET_SECONDS` | `60` | Time budget of the start-date scan of a project with a `start_window`; `0` evaluates the first start only. See [infra/README.md](../infra/README.md#solver-time-limits) for how both relate to the proxy timeout |
 
 ---
 
@@ -105,7 +107,8 @@ backend/
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/health` | Health check |
+| GET | `/health` | Liveness check: always 200 while the process is up (no auth) |
+| GET | `/ready` | Readiness check: 200 if Postgres answers `SELECT 1`, else 503 (no auth) |
 | POST | `/api/v1/auth/register` | Create a user account (assigned the `employee` role) |
 | POST | `/api/v1/auth/login` | Verify credentials, issue an access token + refresh cookie |
 | POST | `/api/v1/auth/refresh` | Rotate the refresh cookie, issue a new access token |
@@ -242,7 +245,7 @@ Every promotion after that can go through the API.
 In the production stack, run it inside the backend container:
 
 ```bash
-docker compose -f infra/docker-compose.yml exec backend uv run --no-dev python scripts/bootstrap_manager.py <email>
+docker compose -f infra/docker-compose.yml exec backend python scripts/bootstrap_manager.py <email>
 ```
 
 ### Importing the JSON data into Postgres
@@ -266,13 +269,15 @@ The dev stack kept the files in `backend/data/`. The production stack kept them 
 docker run --rm -v infra_backend_data:/data -v "$PWD/json-backup":/out alpine sh -c 'cp /data/*.json /out'
 ```
 
-Then copy them into the production backend container, e.g. `docker compose -f infra/docker-compose.yml cp ./json-backup backend:/tmp/json`, then `docker compose -f infra/docker-compose.yml exec backend uv run --no-dev python scripts/import_json_data.py --json-dir /tmp/json --dry-run`.
+Then copy them into the production backend container, e.g. `docker compose -f infra/docker-compose.yml cp ./json-backup backend:/tmp/json`, then `docker compose -f infra/docker-compose.yml exec backend python scripts/import_json_data.py --json-dir /tmp/json --dry-run`.
 
 ---
 
 ## Production database
 
 The production stack (`make prod`, see [infra/README.md](../infra/README.md#production-stack)) runs Postgres as the `postgres` service with its data on the `postgres_data` volume. Secrets come from `infra/.env.prod` (copy `infra/.env.prod.example`). The backend image's entrypoint (`scripts/docker-entrypoint.sh`) runs `alembic upgrade head` once before uvicorn starts its workers, so a fresh volume is migrated on first start.
+
+The entrypoint migrates only when `RUN_MIGRATIONS` is `true`, the default. With several backend replicas, set `RUN_MIGRATIONS=false` on them so they don't race on the schema, and run the migration once as its own step by overriding the command: `RUN_MIGRATIONS=false` with `alembic upgrade head` (see [infra/README.md](../infra/README.md#migrations)).
 
 ### Backups
 

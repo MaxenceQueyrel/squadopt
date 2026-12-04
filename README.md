@@ -27,7 +27,6 @@ squadopt/
 │   ├── docker-compose.dev.yml   local development
 │   ├── docker-compose.yml       production
 │   ├── docker-compose.e2e.yml   throwaway Postgres for the e2e suite
-│   ├── docker/nginx/            nginx reverse-proxy config
 │   ├── k8s/                     placeholder
 │   └── terraform/               placeholder
 ├── scripts/
@@ -200,7 +199,26 @@ Every pull request (and every push to `main`/`dev`) runs [.github/workflows/ci.y
 | `build-frontend` | `bun run build` (`tsc -b && vite build`) |
 | `e2e` | `make test-e2e` (Playwright), which provisions its own Postgres — only on pushes to `main` or a manual [workflow dispatch](../../actions/workflows/ci.yml), since it spins up the full stack |
 
+Pull requests also get a `license/cla` check from the [CLA Assistant](https://cla-assistant.io) GitHub App, which checks that every commit author has signed the [Contributor License Agreement](CLA.md) (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
 A job failing blocks the PR from merging once branch protection on `main`/`dev` requires these checks (Settings → Branches → Branch protection rules → "Require status checks to pass").
+
+---
+
+## Releasing
+
+Pushing a `vX.Y.Z` tag runs [.github/workflows/release.yml](.github/workflows/release.yml). It builds the `production` targets of `backend/Dockerfile` and `frontend/Dockerfile` for `linux/amd64` and `linux/arm64`, pushes them to `ghcr.io/maxencequeyrel/squadopt-backend` and `ghcr.io/maxencequeyrel/squadopt-frontend` tagged `X.Y.Z`, `X.Y` and `latest`, then creates a GitHub Release with generated notes. A pre-release tag (`vX.Y.Z-rc.1`) is pushed under its full version only, without `X.Y` or `latest`, and its GitHub Release is marked as a pre-release.
+
+1. On `main`, set the new version in all three manifests: `version` in `backend/pyproject.toml` and `optimizer/pyproject.toml`, and in `frontend/package.json`. The API reads its version (`/docs`, `/openapi.json`) from the installed `squadopt-api` package, so there's nothing else to edit.
+2. Run `uv lock` so `uv.lock` records the new workspace versions. The backend image installs with `uv sync --frozen`, which never updates the lockfile itself.
+3. Commit, then tag and push:
+
+   ```bash
+   git tag -a v1.0.0 -m "v1.0.0"
+   git push origin v1.0.0
+   ```
+
+After the first release, make both packages public (GitHub profile → Packages → package settings → Change visibility), since GHCR creates them private. Running a published release is described in [infra/README.md](infra/README.md#prebuilt-images).
 
 ---
 
@@ -217,6 +235,10 @@ DATABASE_URL=postgresql+psycopg://team_manager:team_manager@localhost:5432/team_
 JWT_SECRET=change-me
 JWT_ACCESS_TTL_MINUTES=15
 REFRESH_TTL_DAYS=30
+# Time limit of each CBC call, and the time budget of a solve's start-date scan.
+# Keep the frontend nginx proxy_read_timeout above the worst-case request time.
+SOLVER_TIME_LIMIT_SECONDS=10
+SOLVER_START_SCAN_BUDGET_SECONDS=60
 
 # Frontend (prefix with VITE_ to expose to the browser)
 VITE_API_URL=http://localhost:8000
@@ -387,7 +409,7 @@ Both `n_alternatives` (0–5) and `min_difference` (1–5) come from the `/optim
 
 ### Flexible start window
 
-When a project has a `start_window`, `solve_pool_over_starts` also picks the start date. Candidate starts are weekly from the window's start to its end; the API caps the window at 52 candidates. At each candidate, the whole schedule (every phase's date range) is shifted rigidly so its earliest date lands on the candidate, and the optimum is solved there. Candidates rank fully covered first, then highest score, then earliest start. The full pool of alternatives is built at the best start only. The scan has a 60 s budget (`START_SCAN_BUDGET_SECONDS`): once spent, the remaining starts are skipped and left out of the candidates, and the best start is chosen among those evaluated. If every start evaluated by then is infeasible, the solve reports the project as infeasible (409), even though a skipped later start might have been feasible.
+When a project has a `start_window`, `solve_pool_over_starts` also picks the start date. Candidate starts are weekly from the window's start to its end; the API caps the window at 52 candidates. At each candidate, the whole schedule (every phase's date range) is shifted rigidly so its earliest date lands on the candidate, and the optimum is solved there. Candidates rank fully covered first, then highest score, then earliest start. The full pool of alternatives is built at the best start only. The scan has a 60 s budget by default (`SOLVER_START_SCAN_BUDGET_SECONDS`): once spent, the remaining starts are skipped and left out of the candidates, and the best start is chosen among those evaluated. If every start evaluated by then is infeasible, the solve reports the project as infeasible (409), even though a skipped later start might have been feasible.
 
 ### Portfolio (batch) solve
 
@@ -409,16 +431,28 @@ The need is sized to what the pool can staff, so a single-project solve is not e
 
 A portfolio solve can't be infeasible: staffing nothing meets every one of its constraints.
 
-A solver failure is not infeasibility. Each CBC call has a 10 s time limit and a 1e-5 relative gap. A call that times out with a feasible solution uses the best one found. If CBC fails or times out before finding any solution, the solver raises `SolverError`, and `/solve` and `/solve-batch` return **503** with the solver's message instead of a 409 with conflicts. When the optimum is found but the search for an alternative times out, `/solve` returns the teams found so far.
+A solver failure is not infeasibility. Each CBC call has a 10 s time limit by default (`SOLVER_TIME_LIMIT_SECONDS`) and a 1e-5 relative gap. A call that times out with a feasible solution uses the best one found. If CBC fails or times out before finding any solution, the solver raises `SolverError`, and `/solve` and `/solve-batch` return **503** with the solver's message instead of a 409 with conflicts. When the optimum is found but the search for an alternative times out, `/solve` returns the teams found so far.
 
 ---
 
 ## License
 
-The source code is released under the [MIT License](LICENSE).
+Copyright (C) 2026 Maxence Queyrel.
+
+The source code is released under the [GNU Affero General Public License v3.0](LICENSE) (SPDX: `AGPL-3.0-only`). You may use, modify and redistribute it, but if you run a modified version and let other people use it over a network, for example as a hosted service, you must offer them its complete source code under the same license.
+
+Code published before the move to the AGPL stays available under the MIT License it was released with.
+
+### Commercial license
+
+Organizations that can't meet the AGPL's terms, for example to offer a modified SquadOpt as a closed-source hosted service or to ship it inside a proprietary product, can get a commercial license instead. To ask for one, [open an issue](https://github.com/MaxenceQueyrel/squadopt/issues/new) on this repository.
+
+### Contributing
+
+Outside contributions are accepted under a [Contributor License Agreement](CLA.md), which lets the project keep offering the code under both the AGPL and the commercial license. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Trademark
 
 <img src="docs/assets/squadopt-icon.svg" alt="SquadOpt icon" width="64" align="right">
 
-"SquadOpt" and the SquadOpt logo are trademarks of Maxence Queyrel. The MIT License covers the code only and grants no right to use the name or logo. You may fork and modify the code, but a redistributed or hosted fork must use a different name and logo and must not suggest that it is endorsed by the SquadOpt project.
+"SquadOpt" and the SquadOpt logo are trademarks of Maxence Queyrel. The AGPL covers the code only and grants no right to use the name or logo. You may fork and modify the code, but a redistributed or hosted fork must use a different name and logo and must not suggest that it is endorsed by the SquadOpt project.

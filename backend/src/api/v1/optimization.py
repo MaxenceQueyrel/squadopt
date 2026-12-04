@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from api.core.config import get_configs
 from api.core.deps import require_org_member, require_permission
 from api.models.project import Project
 from api.models.team import (
@@ -35,7 +36,11 @@ from optimizer.models import (
 )
 
 router = APIRouter()
-solver: AssignmentSolverPort = PuLPTeamAssignmentSolver()
+settings = get_configs()
+solver: AssignmentSolverPort = PuLPTeamAssignmentSolver(
+    time_limit_seconds=settings.solver_time_limit_seconds,
+    start_scan_budget_seconds=settings.solver_start_scan_budget_seconds,
+)
 
 
 def _proposal(result: AssignmentResult) -> TeamProposal:
