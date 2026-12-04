@@ -1,0 +1,12 @@
+# The build context is the repo root (see infra/docker-compose.yml), so Docker
+# reads this file, not a .dockerignore under backend/. Paths are relative to
+# the repo root.
+**/__pycache__
+**/*.py[co]
+**/.pytest_cache
+**/.ruff_cache
+**/.venv
+**/tests
+**/.env
+**/*.md
+backend/data

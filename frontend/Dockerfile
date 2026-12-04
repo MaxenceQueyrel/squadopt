@@ -3,7 +3,7 @@ WORKDIR /app
 
 # ── Development ──────────────────────────────────────────────────────────────
 FROM base AS dev
-COPY package.json bun.lockb* ./
+COPY package.json bun.lock ./
 RUN bun install
 COPY . .
 EXPOSE 3000
@@ -11,14 +11,16 @@ CMD ["bun", "run", "dev", "--host"]
 
 # ── Build ─────────────────────────────────────────────────────────────────────
 FROM base AS builder
-COPY package.json bun.lockb* ./
+COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 COPY . .
 RUN bun run build
 
 # ── Production (nginx) ────────────────────────────────────────────────────────
-FROM nginx:alpine AS production
+# Runs as the image's non-root nginx user (UID 101), which can't bind below
+# 1024, hence port 8080.
+FROM nginxinc/nginx-unprivileged:stable-alpine AS production
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-EXPOSE 80
+EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]

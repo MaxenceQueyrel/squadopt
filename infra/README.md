@@ -92,7 +92,9 @@ make down-prod
 ### How it works
 
 - **postgres** has no published port, persists to the `postgres_data` volume and is reachable only by the backend. Its healthcheck gates the backend's start.
-- **backend** runs `alembic upgrade head` once in its entrypoint (unless `RUN_MIGRATIONS=false`, see [Migrations](#migrations)), then starts uvicorn with 2 workers. It refuses to start while `JWT_SECRET` is the default `change-me`.
+- **backend** runs `alembic upgrade head` once in its entrypoint (unless `RUN_MIGRATIONS=false`, see [Migrations](#migrations)), then starts uvicorn with `WEB_CONCURRENCY` workers (2 here). It refuses to start while `JWT_SECRET` is the default `change-me`.
+- **frontend** is nginx serving the built app and proxying `/api/` to the backend. It listens on 8080 inside the container, published on host port 80.
+- Both images run as non-root users (backend UID 10001, frontend nginx UID 101) and install their dependencies from the lockfiles (`uv.lock`, `frontend/bun.lock`).
 - `make backup-db` / `make restore-db FILE=…` dump and restore the database — see [backend/README.md](../backend/README.md#backups).
 
 ### Migrations
@@ -102,7 +104,7 @@ The backend image's entrypoint (`backend/scripts/docker-entrypoint.sh`) runs `al
 With more than one backend replica (`docker compose up --scale backend=2`, Kubernetes), every replica would migrate at startup and race on the schema. Set `RUN_MIGRATIONS=false` on the replicas and run the migration once, as its own step, before starting or upgrading them:
 
 ```bash
-docker compose -f infra/docker-compose.yml run --rm -e RUN_MIGRATIONS=false backend uv run --no-dev alembic upgrade head
+docker compose -f infra/docker-compose.yml run --rm -e RUN_MIGRATIONS=false backend alembic upgrade head
 ```
 
 Any value other than `true` skips the migration.
@@ -121,6 +123,7 @@ Local development reads the `.env` file at the repo root (copy `.env.example`). 
 |----------|------------|-------------|-------------|
 | `DEBUG` | `true` | _(unset / false)_ | Enable debug mode |
 | `CORS_ORIGINS` | `http://localhost:3000` | `http://localhost` | Allowed CORS origins |
+| `WEB_CONCURRENCY` | _(unused, `--reload`)_ | `2` | Number of uvicorn worker processes in the production image. On Kubernetes, scale with replicas instead |
 | `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@postgres:5432/team_manager` | _(required, `infra/.env.prod`)_ | Postgres connection string |
 | `JWT_SECRET` | `change-me` | _(required, `infra/.env.prod`)_ | Token signing secret; the default is refused unless `DEBUG=true` |
 | `POSTGRES_PASSWORD` | `team_manager` | _(required, `infra/.env.prod`)_ | Password of the `team_manager` Postgres role |
