@@ -55,6 +55,8 @@ Export them, or set them in `backend/.env` (copy from `.env.example`), which the
 | `JWT_SECRET` | `change-me` | Signing secret for access/refresh tokens. The backend refuses to start with the default unless `DEBUG=true` |
 | `JWT_ACCESS_TTL_MINUTES` | `15` | Access token lifetime |
 | `REFRESH_TTL_DAYS` | `30` | Refresh token lifetime |
+| `SOLVER_TIME_LIMIT_SECONDS` | `10` | Time limit of each CBC call. A call that times out without any solution fails the solve with 503 |
+| `SOLVER_START_SCAN_BUDGET_SECONDS` | `60` | Time budget of the start-date scan of a project with a `start_window`; `0` evaluates the first start only. See [infra/README.md](../infra/README.md#solver-time-limits) for how both relate to the proxy timeout |
 
 ---
 

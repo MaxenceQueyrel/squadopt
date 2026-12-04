@@ -258,11 +258,12 @@ def test_spent_budget_picks_the_best_of_the_starts_evaluated(solver, monkeypatch
     assert [m.person_id for m in scan.pool[0].members] == ["weak"]
 
 
-def test_a_zero_budget_still_evaluates_the_first_start(solver, monkeypatch):
-    monkeypatch.setattr(pulp_solver, "START_SCAN_BUDGET_SECONDS", 0)
+def test_a_zero_budget_still_evaluates_the_first_start():
     window = DateRange(start=WEEK_1.start, end=WEEK_3.start)
 
-    scan = solver.solve_pool_over_starts(_project(), [_person("p1")], AssignmentWeights(), window)
+    scan = PuLPTeamAssignmentSolver(start_scan_budget_seconds=0).solve_pool_over_starts(
+        _project(), [_person("p1")], AssignmentWeights(), window
+    )
 
     assert [c.start for c in scan.candidates] == [WEEK_1.start]
     assert scan.best_start == WEEK_1.start
