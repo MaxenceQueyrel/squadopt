@@ -200,6 +200,8 @@ Every pull request (and every push to `main`/`dev`) runs [.github/workflows/ci.y
 | `build-frontend` | `bun run build` (`tsc -b && vite build`) |
 | `e2e` | `make test-e2e` (Playwright), which provisions its own Postgres — only on pushes to `main` or a manual [workflow dispatch](../../actions/workflows/ci.yml), since it spins up the full stack |
 
+Pull requests also run [.github/workflows/cla.yml](.github/workflows/cla.yml), which checks that every commit author has signed the [Contributor License Agreement](CLA.md) (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
 A job failing blocks the PR from merging once branch protection on `main`/`dev` requires these checks (Settings → Branches → Branch protection rules → "Require status checks to pass").
 
 ---
@@ -419,10 +421,22 @@ A solver failure is not infeasibility. Each CBC call has a 10 s time limit and a
 
 ## License
 
-The source code is released under the [MIT License](LICENSE).
+Copyright (C) 2026 Maxence Queyrel.
+
+The source code is released under the [GNU Affero General Public License v3.0](LICENSE) (SPDX: `AGPL-3.0-only`). You may use, modify and redistribute it, but if you run a modified version and let other people use it over a network, for example as a hosted service, you must offer them its complete source code under the same license.
+
+Code published before the move to the AGPL stays available under the MIT License it was released with.
+
+### Commercial license
+
+Organizations that can't meet the AGPL's terms, for example to offer a modified SquadOpt as a closed-source hosted service or to ship it inside a proprietary product, can get a commercial license instead. To ask for one, [open an issue](https://github.com/MaxenceQueyrel/squadopt/issues/new) on this repository.
+
+### Contributing
+
+Outside contributions are accepted under a [Contributor License Agreement](CLA.md), which lets the project keep offering the code under both the AGPL and the commercial license. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Trademark
 
 <img src="docs/assets/squadopt-icon.svg" alt="SquadOpt icon" width="64" align="right">
 
-"SquadOpt" and the SquadOpt logo are trademarks of Maxence Queyrel. The MIT License covers the code only and grants no right to use the name or logo. You may fork and modify the code, but a redistributed or hosted fork must use a different name and logo and must not suggest that it is endorsed by the SquadOpt project.
+"SquadOpt" and the SquadOpt logo are trademarks of Maxence Queyrel. The AGPL covers the code only and grants no right to use the name or logo. You may fork and modify the code, but a redistributed or hosted fork must use a different name and logo and must not suggest that it is endorsed by the SquadOpt project.
