@@ -105,7 +105,8 @@ backend/
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/health` | Health check |
+| GET | `/health` | Liveness check: always 200 while the process is up (no auth) |
+| GET | `/ready` | Readiness check: 200 if Postgres answers `SELECT 1`, else 503 (no auth) |
 | POST | `/api/v1/auth/register` | Create a user account (assigned the `employee` role) |
 | POST | `/api/v1/auth/login` | Verify credentials, issue an access token + refresh cookie |
 | POST | `/api/v1/auth/refresh` | Rotate the refresh cookie, issue a new access token |
