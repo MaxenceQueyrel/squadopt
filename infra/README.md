@@ -11,11 +11,11 @@ infra/
 ├── docker-compose.dev.yml   Hot-reload development stack
 ├── docker-compose.yml       Production stack
 ├── .env.prod.example        Production secrets template (copy to .env.prod, git-ignored)
-├── docker/nginx/
-│   └── nginx.conf           Reverse-proxy config (production)
 ├── k8s/                     Kubernetes manifests (future)
 └── terraform/               IaC modules & environments (future)
 ```
+
+The production nginx config, which serves the frontend and proxies `/api/` to the backend, is [frontend/nginx.conf](../frontend/nginx.conf), built into the frontend image.
 
 ---
 
@@ -154,7 +154,7 @@ In the dev stack, Postgres itself (`POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES
 
 ## Solver time limits
 
-Two backend variables bound how long an optimization request runs:
+Two backend variables bound how long an optimization request runs. In production, set them in `infra/.env.prod`; the backend reads that file.
 
 | Variable | Default | Bounds |
 |----------|---------|--------|
@@ -163,8 +163,8 @@ Two backend variables bound how long an optimization request runs:
 
 A request makes several CBC calls, so its worst case is a multiple of the per-call limit. With `P` phases and `n_alternatives` alternatives:
 
-- `POST /api/v1/optimization/solve` without a start window: about `(P + 2 + n_alternatives) × SOLVER_TIME_LIMIT_SECONDS`.
-- With a start window, add the scan: about `SOLVER_START_SCAN_BUDGET_SECONDS + (2P + 4 + n_alternatives) × SOLVER_TIME_LIMIT_SECONDS`, i.e. 210 s for 3 phases and 5 alternatives at the defaults.
+- `POST /api/v1/optimization/solve` without a start window: about `max(P + 2 + n_alternatives, 2P + 1) × SOLVER_TIME_LIMIT_SECONDS`. The second term is the infeasible case, where the diagnosis re-solves each phase on its own.
+- With a start window, add the scan: about `SOLVER_START_SCAN_BUDGET_SECONDS + (3P + 3 + n_alternatives) × SOLVER_TIME_LIMIT_SECONDS`, i.e. 230 s for 3 phases and 5 alternatives at the defaults. That is the budget, the start in progress when it runs out (up to `2P + 1` calls when that start is infeasible), and the pool at the best start.
 - `POST /api/v1/optimization/solve-batch`: about `(total phases across the projects + 5) × SOLVER_TIME_LIMIT_SECONDS`.
 
 These assume every call runs to its limit. Most calls (capacity models, small teams) take milliseconds, so real requests finish far sooner.

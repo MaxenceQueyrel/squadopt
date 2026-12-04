@@ -19,6 +19,8 @@ Signing takes one comment:
 
 Every commit author on the pull request needs to sign, so make sure your commits use an email linked to your GitHub account.
 
+Maintainers: the check stores signatures on the `cla-signatures` branch. The action creates the signatures file but not the branch, so create the branch once (for example from `main`) before the first pull request, or the check fails.
+
 ## Before you start
 
 - For anything bigger than a small fix, open an issue first with the [bug report](.github/ISSUE_TEMPLATE/bug_report.md) or [feature request](.github/ISSUE_TEMPLATE/feature_request.md) template, so the approach can be agreed on before you write code.
