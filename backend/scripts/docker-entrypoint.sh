@@ -4,6 +4,6 @@
 # RUN_MIGRATIONS=false on them and run the migration once as its own step.
 set -e
 if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
-    uv run --no-dev alembic upgrade head
+    alembic upgrade head
 fi
 exec "$@"

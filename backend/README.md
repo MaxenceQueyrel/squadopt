@@ -245,7 +245,7 @@ Every promotion after that can go through the API.
 In the production stack, run it inside the backend container:
 
 ```bash
-docker compose -f infra/docker-compose.yml exec backend uv run --no-dev python scripts/bootstrap_manager.py <email>
+docker compose -f infra/docker-compose.yml exec backend python scripts/bootstrap_manager.py <email>
 ```
 
 ### Importing the JSON data into Postgres
@@ -269,7 +269,7 @@ The dev stack kept the files in `backend/data/`. The production stack kept them 
 docker run --rm -v infra_backend_data:/data -v "$PWD/json-backup":/out alpine sh -c 'cp /data/*.json /out'
 ```
 
-Then copy them into the production backend container, e.g. `docker compose -f infra/docker-compose.yml cp ./json-backup backend:/tmp/json`, then `docker compose -f infra/docker-compose.yml exec backend uv run --no-dev python scripts/import_json_data.py --json-dir /tmp/json --dry-run`.
+Then copy them into the production backend container, e.g. `docker compose -f infra/docker-compose.yml cp ./json-backup backend:/tmp/json`, then `docker compose -f infra/docker-compose.yml exec backend python scripts/import_json_data.py --json-dir /tmp/json --dry-run`.
 
 ---
 
@@ -277,7 +277,7 @@ Then copy them into the production backend container, e.g. `docker compose -f in
 
 The production stack (`make prod`, see [infra/README.md](../infra/README.md#production-stack)) runs Postgres as the `postgres` service with its data on the `postgres_data` volume. Secrets come from `infra/.env.prod` (copy `infra/.env.prod.example`). The backend image's entrypoint (`scripts/docker-entrypoint.sh`) runs `alembic upgrade head` once before uvicorn starts its workers, so a fresh volume is migrated on first start.
 
-The entrypoint migrates only when `RUN_MIGRATIONS` is `true`, the default. With several backend replicas, set `RUN_MIGRATIONS=false` on them so they don't race on the schema, and run the migration once as its own step by overriding the command: `RUN_MIGRATIONS=false` with `uv run --no-dev alembic upgrade head` (see [infra/README.md](../infra/README.md#migrations)).
+The entrypoint migrates only when `RUN_MIGRATIONS` is `true`, the default. With several backend replicas, set `RUN_MIGRATIONS=false` on them so they don't race on the schema, and run the migration once as its own step by overriding the command: `RUN_MIGRATIONS=false` with `alembic upgrade head` (see [infra/README.md](../infra/README.md#migrations)).
 
 ### Backups
 
