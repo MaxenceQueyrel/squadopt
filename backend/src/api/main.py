@@ -1,3 +1,5 @@
+from importlib.metadata import version
+
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
@@ -12,7 +14,7 @@ settings = get_configs()
 
 app = FastAPI(
     title="SquadOpt API",
-    version="0.1.0",
+    version=version("squadopt-api"),
     description="Team management with Operations Research optimization",
 )
 

@@ -206,6 +206,23 @@ A job failing blocks the PR from merging once branch protection on `main`/`dev` 
 
 ---
 
+## Releasing
+
+Pushing a `vX.Y.Z` tag runs [.github/workflows/release.yml](.github/workflows/release.yml). It builds the `production` targets of `backend/Dockerfile` and `frontend/Dockerfile` for `linux/amd64` and `linux/arm64`, pushes them to `ghcr.io/maxencequeyrel/squadopt-backend` and `ghcr.io/maxencequeyrel/squadopt-frontend` tagged `X.Y.Z`, `X.Y` and `latest`, then creates a GitHub Release with generated notes. A pre-release tag (`vX.Y.Z-rc.1`) is pushed under its full version only, without `X.Y` or `latest`, and its GitHub Release is marked as a pre-release.
+
+1. On `main`, set the new version in all three manifests: `version` in `backend/pyproject.toml` and `optimizer/pyproject.toml`, and in `frontend/package.json`. The API reads its version (`/docs`, `/openapi.json`) from the installed `squadopt-api` package, so there's nothing else to edit.
+2. Run `uv lock` so `uv.lock` records the new workspace versions. The backend image installs with `uv sync --frozen`, which never updates the lockfile itself.
+3. Commit, then tag and push:
+
+   ```bash
+   git tag -a v1.0.0 -m "v1.0.0"
+   git push origin v1.0.0
+   ```
+
+After the first release, make both packages public (GitHub profile → Packages → package settings → Change visibility), since GHCR creates them private. Running a published release is described in [infra/README.md](infra/README.md#prebuilt-images).
+
+---
+
 ## Configuration
 
 The defaults match the local stack, except that the backend refuses to start with the default `JWT_SECRET` unless `DEBUG=true`. `make run-backend` and the Docker dev stack set `DEBUG=true`; local `alembic` and `backend/scripts/*.py` commands need it too (prefix the command with `DEBUG=true`, or put it in `backend/.env`), or a real `JWT_SECRET`. [.env.example](.env.example) lists every variable:

@@ -10,7 +10,10 @@ EXPOSE 3000
 CMD ["bun", "run", "dev", "--host"]
 
 # ── Build ─────────────────────────────────────────────────────────────────────
-FROM base AS builder
+# The built app is static files, so a multi-arch build runs this stage once, on
+# the native platform, rather than again under QEMU emulation for each target.
+FROM --platform=$BUILDPLATFORM oven/bun:1 AS builder
+WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 COPY . .

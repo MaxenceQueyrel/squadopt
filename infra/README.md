@@ -89,6 +89,24 @@ make down-prod
 | Frontend (served by nginx) | <http://localhost:80> |
 | Backend | <http://localhost:8000> |
 
+### Prebuilt images
+
+Each release publishes both images to GitHub Container Registry for `linux/amd64` and `linux/arm64`:
+
+- `ghcr.io/maxencequeyrel/squadopt-backend`
+- `ghcr.io/maxencequeyrel/squadopt-frontend`
+
+They're tagged `X.Y.Z`, `X.Y` and `latest` (pre-releases such as `1.1.0-rc.1` get only their full version). The compose file names these images next to its `build:` sections, with the tag taken from `SQUADOPT_VERSION` (default `latest`). To run a release without building, pull the images instead:
+
+```bash
+SQUADOPT_VERSION=1.0.0 docker compose -f infra/docker-compose.yml pull
+SQUADOPT_VERSION=1.0.0 docker compose -f infra/docker-compose.yml up -d
+```
+
+A host only needs `docker-compose.yml` and `.env.prod` in an `infra/` directory, not the whole repository. Set `SQUADOPT_VERSION` in your shell or in a `.env` file next to the compose file (Compose reads that one for variable substitution; `.env.prod` only reaches the containers). Pin an exact version in production so a later `pull` doesn't upgrade it unexpectedly, and read the release notes before raising it: the backend migrates the database at startup (see [Migrations](#migrations)).
+
+`make prod` and `make build` still build from the checkout, and tag the result with the same image name, so a local build replaces the pulled image of that tag until the next `pull`.
+
 ### How it works
 
 - **postgres** has no published port, persists to the `postgres_data` volume and is reachable only by the backend. Its healthcheck gates the backend's start.
@@ -128,6 +146,7 @@ Local development reads the `.env` file at the repo root (copy `.env.example`). 
 | `JWT_SECRET` | `change-me` | _(required, `infra/.env.prod`)_ | Token signing secret; the default is refused unless `DEBUG=true` |
 | `POSTGRES_PASSWORD` | `team_manager` | _(required, `infra/.env.prod`)_ | Password of the `team_manager` Postgres role |
 | `VITE_API_URL` | `http://localhost:8000` | _(baked into image at build time)_ | Backend URL used by the browser |
+| `SQUADOPT_VERSION` | _(unused)_ | `latest` | Tag of the published images the production stack pulls (see [Prebuilt images](#prebuilt-images)). Read by Compose from the shell or `infra/.env`, not from `.env.prod` |
 
 In the dev stack, Postgres itself (`POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB`) is configured directly in `docker-compose.dev.yml`, not via the repo-root `.env`.
 
