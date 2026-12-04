@@ -274,6 +274,8 @@ Then copy them into the production backend container, e.g. `docker compose -f in
 
 The production stack (`make prod`, see [infra/README.md](../infra/README.md#production-stack)) runs Postgres as the `postgres` service with its data on the `postgres_data` volume. Secrets come from `infra/.env.prod` (copy `infra/.env.prod.example`). The backend image's entrypoint (`scripts/docker-entrypoint.sh`) runs `alembic upgrade head` once before uvicorn starts its workers, so a fresh volume is migrated on first start.
 
+The entrypoint migrates only when `RUN_MIGRATIONS` is `true`, the default. With several backend replicas, set `RUN_MIGRATIONS=false` on them so they don't race on the schema, and run the migration once as its own step by overriding the command: `RUN_MIGRATIONS=false` with `uv run --no-dev alembic upgrade head` (see [infra/README.md](../infra/README.md#migrations)).
+
 ### Backups
 
 Run from the repo root while the production stack is up:

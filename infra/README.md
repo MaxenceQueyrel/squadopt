@@ -92,8 +92,20 @@ make down-prod
 ### How it works
 
 - **postgres** has no published port, persists to the `postgres_data` volume and is reachable only by the backend. Its healthcheck gates the backend's start.
-- **backend** runs `alembic upgrade head` once in its entrypoint, then starts uvicorn with 2 workers. It refuses to start while `JWT_SECRET` is the default `change-me`.
+- **backend** runs `alembic upgrade head` once in its entrypoint (unless `RUN_MIGRATIONS=false`, see [Migrations](#migrations)), then starts uvicorn with 2 workers. It refuses to start while `JWT_SECRET` is the default `change-me`.
 - `make backup-db` / `make restore-db FILE=…` dump and restore the database — see [backend/README.md](../backend/README.md#backups).
+
+### Migrations
+
+The backend image's entrypoint (`backend/scripts/docker-entrypoint.sh`) runs `alembic upgrade head` before starting the server when `RUN_MIGRATIONS` is `true`, which is the default. With a single backend container, as in this stack, leave it unset: the database is migrated on every start, before uvicorn forks its workers.
+
+With more than one backend replica (`docker compose up --scale backend=2`, Kubernetes), every replica would migrate at startup and race on the schema. Set `RUN_MIGRATIONS=false` on the replicas and run the migration once, as its own step, before starting or upgrading them:
+
+```bash
+docker compose -f infra/docker-compose.yml run --rm -e RUN_MIGRATIONS=false backend uv run --no-dev alembic upgrade head
+```
+
+Any value other than `true` skips the migration.
 
 ### Volumes
 
