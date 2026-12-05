@@ -35,13 +35,13 @@ MAX_AFFINITY = 5.0  # matches the documented bound on PersonInput.affinities
 # overrides quality.
 HEADCOUNT_PENALTY = 1e-3
 START_STEP = timedelta(weeks=1)
-# Per CBC call. On a timeout CBC returns the best solution found so far, if any.
+# Default per CBC call. On a timeout CBC returns the best solution found so far, if any.
 SOLVER_TIME_LIMIT_SECONDS = 10
 # On objectives up to about 100 this leaves less than HEADCOUNT_PENALTY on the table,
 # so stopping within the gap never trades away the headcount tie-break.
 SOLVER_GAP_REL = 1e-5
-# Bounds the start scan as a whole: once spent, the starts left are skipped and the best
-# start among those evaluated wins. The final pool at that start is not counted.
+# Default bound on the start scan as a whole: once spent, the starts left are skipped and
+# the best start among those evaluated wins. The final pool at that start is not counted.
 START_SCAN_BUDGET_SECONDS = 60
 
 # days[person_id][skill_id]: allocation steps (days per week) a candidate gives to a
@@ -55,24 +55,22 @@ type Phase = tuple[ProjectPhase, list[PersonInput], dict[str, pulp.LpVariable], 
 type Coupling = tuple[str, list[int], int]
 
 
-def _solve(model: pulp.LpProblem) -> bool:
-    # True when a solution is available, False when CBC proved the model infeasible.
-    try:
-        model.solve(pulp.PULP_CBC_CMD(msg=False, timeLimit=SOLVER_TIME_LIMIT_SECONDS, gapRel=SOLVER_GAP_REL))
-    except pulp.PulpSolverError as exc:
-        raise SolverError(f"CBC failed on model '{model.name}': {exc}") from exc
-    if model.status == pulp.LpStatusInfeasible:
-        return False
-    if model.sol_status not in (pulp.LpSolutionOptimal, pulp.LpSolutionIntegerFeasible):
-        raise SolverError(
-            f"CBC found no solution for model '{model.name}' within {SOLVER_TIME_LIMIT_SECONDS}s "
-            f"(status: {pulp.LpStatus[model.status]})."
-        )
-    return True
-
-
 class PuLPTeamAssignmentSolver(AssignmentSolverPort):
-    """Solves the team assignment problem as a MILP (PuLP / CBC)."""
+    """Solves the team assignment problem as a MILP (PuLP / CBC).
+
+    Args:
+        time_limit_seconds: Time limit for each CBC call.
+        start_scan_budget_seconds: Time budget for the start-date scan of
+            ``solve_pool_over_starts`` as a whole, excluding the final pool.
+    """
+
+    def __init__(
+        self,
+        time_limit_seconds: float = SOLVER_TIME_LIMIT_SECONDS,
+        start_scan_budget_seconds: float = START_SCAN_BUDGET_SECONDS,
+    ) -> None:
+        self.time_limit_seconds = time_limit_seconds
+        self.start_scan_budget_seconds = start_scan_budget_seconds
 
     def solve(
         self,
@@ -118,7 +116,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         pool = []
         while True:
             try:
-                solved = _solve(model)
+                solved = self._solve(model)
             except SolverError:
                 if not pool:
                     raise
@@ -191,7 +189,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
                     )
                 )
             start += START_STEP
-            if time.monotonic() - scan_began >= START_SCAN_BUDGET_SECONDS:
+            if time.monotonic() - scan_began >= self.start_scan_budget_seconds:
                 break
 
         if not optima:
@@ -253,7 +251,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         # optimum, so every stage is feasible.
         for stage, objective in enumerate(stages):
             model.setObjective(objective)
-            if not _solve(model):
+            if not self._solve(model):
                 raise SolverError(f"CBC reported stage {stage} of the always-feasible portfolio model as infeasible.")
             if stage < len(tier_steps):
                 model += objective >= round(pulp.value(objective))
@@ -276,6 +274,21 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
                 )
             )
         return PortfolioResult(results=results)
+
+    def _solve(self, model: pulp.LpProblem) -> bool:
+        # True when a solution is available, False when CBC proved the model infeasible.
+        try:
+            model.solve(pulp.PULP_CBC_CMD(msg=False, timeLimit=self.time_limit_seconds, gapRel=SOLVER_GAP_REL))
+        except pulp.PulpSolverError as exc:
+            raise SolverError(f"CBC failed on model '{model.name}': {exc}") from exc
+        if model.status == pulp.LpStatusInfeasible:
+            return False
+        if model.sol_status not in (pulp.LpSolutionOptimal, pulp.LpSolutionIntegerFeasible):
+            raise SolverError(
+                f"CBC found no solution for model '{model.name}' within {self.time_limit_seconds}s "
+                f"(status: {pulp.LpStatus[model.status]})."
+            )
+        return True
 
     def _build_project(
         self,
@@ -431,7 +444,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         _, days, terms, _ = self._build_phase(model, "0", phase, candidates, weights, need)
         model += pulp.lpSum(d for person_days in days.values() for d in person_days.values()) == need
         model += pulp.lpSum(terms)
-        return _solve(model)
+        return self._solve(model)
 
     def _max_project_score(self, need_per_phase: list[int], weights: AssignmentWeights) -> float:
         need_fte = [need / STEPS_PER_FTE for need in need_per_phase]
@@ -489,7 +502,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         if not all_days:
             return 0
         model += pulp.lpSum(all_days)
-        if not _solve(model):
+        if not self._solve(model):
             raise SolverError("CBC reported the always-feasible capacity model as infeasible.")
         return round(sum(d.value() for d in all_days))
 
@@ -504,7 +517,7 @@ class PuLPTeamAssignmentSolver(AssignmentSolverPort):
         self._add_couplings(model, days_per_scope, couplings)
         all_days = [d for days in days_per_scope for person_days in days.values() for d in person_days.values()]
         model += pulp.lpSum(all_days)
-        if not _solve(model):
+        if not self._solve(model):
             raise SolverError("CBC reported the always-feasible joint capacity model as infeasible.")
         return round(sum(d.value() for d in all_days))
 
