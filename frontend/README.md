@@ -15,7 +15,7 @@ React 19 + TypeScript + Vite single-page application, managed with **bun**.
 ## Install dependencies
 
 ```bash
-make install-frontend   # from repo root; runs: cd frontend && bun install
+mise run install-frontend   # from repo root; runs: cd frontend && bun install
 ```
 
 ---
@@ -23,7 +23,7 @@ make install-frontend   # from repo root; runs: cd frontend && bun install
 ## Development server
 
 ```bash
-make run-frontend       # from repo root; runs: cd frontend && bun run dev
+mise run run-frontend       # from repo root; runs: cd frontend && bun run dev
 ```
 
 Opens at <http://localhost:3000> with HMR. The dev server proxies `/api` to the backend — make sure the backend is running too (see [backend/README.md](../backend/README.md)).
@@ -57,9 +57,9 @@ cd frontend && bunx playwright install chromium
 Run the whole suite against its own isolated stack (tmpfs Postgres on `:5433`, backend on `:8001`, Vite on `:3001`), so it can run while your dev app is up on `:3000`/`:8000` and never touches its database. Docker must be running:
 
 ```bash
-make test-e2e            # from repo root; runs scripts/test-e2e.sh headlessly
-make test-e2e-headed     # same, with the browser window visible
-make test-e2e-ui         # same, in Playwright's interactive UI mode
+mise run test-e2e            # from repo root; runs scripts/test-e2e.sh headlessly
+mise run test-e2e-headed     # same, with the browser window visible
+mise run test-e2e-ui         # same, in Playwright's interactive UI mode
 ```
 
 Alternatively, run `bun run e2e` (or `e2e:headed` / `e2e:ui`) directly from `frontend/` against a backend you're already running on `:8001` — Playwright starts its own frontend dev server on `:3001`, proxying `/api` there via `API_PROXY_TARGET`.

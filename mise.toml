@@ -1,0 +1,180 @@
+# Toolchain and developer tasks — see https://mise.jdx.dev
+#
+# `mise install` installs the tools below; `mise tasks` lists the tasks and
+# `mise run <task>` runs one.
+
+[tools]
+python = "3.12"
+uv = "0.13"
+bun = "1"
+lefthook = "2"
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+
+[tasks.dev]
+description = "Start the full stack in development mode (hot-reload)"
+run = "docker compose -f infra/docker-compose.dev.yml up"
+
+[tasks.build]
+description = "Build production images without starting"
+run = "docker compose -f infra/docker-compose.yml build"
+
+[tasks.prod]
+description = "Build and start the full stack in production mode"
+run = "docker compose -f infra/docker-compose.yml up --build"
+
+[tasks.down]
+description = "Stop and remove dev containers"
+run = "docker compose -f infra/docker-compose.dev.yml down"
+
+[tasks.down-prod]
+description = "Stop and remove production containers"
+run = "docker compose -f infra/docker-compose.yml down"
+
+[tasks.logs]
+description = "Tail logs from all dev containers"
+run = "docker compose -f infra/docker-compose.dev.yml logs -f"
+
+[tasks.infra]
+description = "Start only infrastructure (postgres) for local backend/frontend dev"
+run = "docker compose -f infra/docker-compose.dev.yml up postgres"
+
+[tasks.down-infra]
+description = "Stop and remove infrastructure containers"
+run = "docker compose -f infra/docker-compose.dev.yml down postgres"
+
+# ── Production database backups ──────────────────────────────────────────────
+
+# Dumps to a .part file first, so a failed pg_dump never leaves a truncated
+# file that looks like a valid backup.
+[tasks.backup-db]
+description = "Dump the production database to backups/<timestamp>.dump"
+run = '''
+mkdir -p backups
+f=backups/team_manager-$(date +%Y%m%d-%H%M%S).dump
+docker compose -f infra/docker-compose.yml exec -T postgres pg_dump -U team_manager -Fc team_manager > "$f.part"
+mv "$f.part" "$f"
+echo "Wrote $f"
+'''
+
+[tasks.restore-db]
+description = "Replace the production database with a dump"
+usage = 'arg "<file>" help="Dump to restore, e.g. backups/team_manager-20260101-030000.dump"'
+run = '''
+test -f "${usage_file?}" || { echo "No such file: ${usage_file}"; exit 1; }
+docker compose -f infra/docker-compose.yml stop backend
+docker compose -f infra/docker-compose.yml exec -T postgres pg_restore -U team_manager -d team_manager \
+  --clean --if-exists --no-owner --single-transaction < "${usage_file}"
+docker compose -f infra/docker-compose.yml start backend
+'''
+
+# ── Local development (without Docker) ───────────────────────────────────────
+
+[tasks.sync]
+description = "Sync Python workspace dependencies from lockfile (incl. dev)"
+run = "uv sync --all-groups"
+
+[tasks.install-backend]
+description = "Install backend dependencies"
+dir = "{{config_root}}/backend"
+run = "uv sync --active"
+
+[tasks.install-frontend]
+description = "Install frontend dependencies"
+dir = "{{config_root}}/frontend"
+run = "bun install"
+
+[tasks.hooks-install]
+description = "Install git pre-commit hooks (lefthook)"
+run = "lefthook install"
+
+# DEBUG=true lets the backend start with the default JWT_SECRET.
+[tasks.run-backend]
+description = "Run the API server locally with hot-reload"
+dir = "{{config_root}}/backend"
+env = { DEBUG = "true" }
+run = "uv run uvicorn api.main:app --reload --port 8000"
+
+[tasks.run-frontend]
+description = "Run the frontend dev server locally"
+dir = "{{config_root}}/frontend"
+run = "bun run dev"
+
+# ── Tests ─────────────────────────────────────────────────────────────────────
+
+[tasks.test]
+description = "Run all tests (optimizer + API)"
+depends = ["test-optimizer", "test-api"]
+
+[tasks.test-optimizer]
+description = "Run optimizer unit tests"
+dir = "{{config_root}}/optimizer"
+run = "uv run pytest tests/ -v"
+
+# Some backend tests commit for real, so they get their own database on the
+# dev Postgres server (mise run infra) instead of the dev `team_manager` one.
+# Set TEST_DATABASE_URL to use another server; DATABASE_URL is ignored.
+[tasks.test-api]
+description = "Run backend API tests on an isolated team_manager_test DB (created and migrated first)"
+dir = "{{config_root}}/backend"
+env = { JWT_SECRET = "test-secret" }
+run = '''
+export DATABASE_URL="${TEST_DATABASE_URL:-postgresql+psycopg://team_manager:team_manager@localhost:5432/team_manager_test}"
+uv run python scripts/create_test_db.py
+uv run alembic upgrade head
+uv run pytest tests/ -v
+'''
+
+[tasks.test-e2e]
+description = "Run Playwright e2e tests on an isolated stack (:3001/:8001, tmpfs Postgres :5433)"
+run = "./scripts/test-e2e.sh"
+
+[tasks.test-e2e-headed]
+description = "Run e2e tests with the browser window visible"
+run = "./scripts/test-e2e.sh headed"
+
+[tasks.test-e2e-ui]
+description = "Run e2e tests in Playwright's interactive UI mode"
+run = "./scripts/test-e2e.sh ui"
+
+# ── Linting ───────────────────────────────────────────────────────────────────
+
+[tasks.lint-backend]
+description = "Lint optimizer + backend with ruff"
+run = "uv run ruff check optimizer/src backend/src"
+
+[tasks.format-backend]
+description = "Format optimizer + backend with ruff"
+run = "uv run ruff format optimizer/src backend/src"
+
+[tasks.typecheck-optimizer]
+description = "Type-check the optimizer with ty"
+dir = "{{config_root}}/optimizer"
+run = "uv run ty check"
+
+[tasks.typecheck-backend]
+description = "Type-check the backend with ty"
+dir = "{{config_root}}/backend"
+run = "uv run ty check"
+
+[tasks.lint-frontend]
+description = "Lint frontend with biome"
+dir = "{{config_root}}/frontend"
+run = "bun run lint"
+
+[tasks.format-frontend]
+description = "Format frontend with biome"
+dir = "{{config_root}}/frontend"
+run = "bun run format"
+
+# ── Housekeeping ──────────────────────────────────────────────────────────────
+
+[tasks.clean]
+description = "Remove cache and build artifacts"
+run = '''
+find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+find . -type d -name ".pytest_cache" -exec rm -rf {} + 2>/dev/null || true
+find . -type d -name ".ruff_cache" -exec rm -rf {} + 2>/dev/null || true
+find . -type d -name "*.egg-info" -exec rm -rf {} + 2>/dev/null || true
+find . -type f -name "*.pyc" -delete 2>/dev/null || true
+'''

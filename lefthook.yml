@@ -1,7 +1,7 @@
 # Lefthook configuration — see https://lefthook.dev
 #
-# Install the git hooks after cloning with `make hooks-install`
-# (or `uv run lefthook install` directly).
+# Install the git hooks after cloning with `mise run hooks-install`
+# (or `lefthook install` directly).
 
 glob_matcher: doublestar
 

@@ -34,15 +34,15 @@ Mounts source directories as volumes so that code changes reload without rebuild
 
 ```bash
 # Start (from repo root)
-make dev
+mise run dev
 # equivalent to: docker compose -f infra/docker-compose.dev.yml up
 
 # Stop
-make down
+mise run down
 # equivalent to: docker compose -f infra/docker-compose.dev.yml down
 
 # Tail logs
-make logs
+mise run logs
 ```
 
 | Service | URL |
@@ -72,15 +72,15 @@ cp infra/.env.prod.example infra/.env.prod
 
 ```bash
 # Build images only
-make build
+mise run build
 # equivalent to: docker compose -f infra/docker-compose.yml build
 
 # Build and start
-make prod
+mise run prod
 # equivalent to: docker compose -f infra/docker-compose.yml up --build
 
 # Stop
-make down-prod
+mise run down-prod
 # equivalent to: docker compose -f infra/docker-compose.yml down
 ```
 
@@ -105,7 +105,7 @@ SQUADOPT_VERSION=1.0.0 docker compose -f infra/docker-compose.yml up -d
 
 A host only needs `docker-compose.yml` and `.env.prod` in an `infra/` directory, not the whole repository. Set `SQUADOPT_VERSION` in your shell or in a `.env` file next to the compose file (Compose reads that one for variable substitution; `.env.prod` only reaches the containers). Pin an exact version in production so a later `pull` doesn't upgrade it unexpectedly, and read the release notes before raising it: the backend migrates the database at startup (see [Migrations](#migrations)).
 
-`make prod` and `make build` still build from the checkout, and tag the result with the same image name, so a local build replaces the pulled image of that tag until the next `pull`.
+`mise run prod` and `mise run build` still build from the checkout, and tag the result with the same image name, so a local build replaces the pulled image of that tag until the next `pull`.
 
 ### How it works
 
@@ -113,7 +113,7 @@ A host only needs `docker-compose.yml` and `.env.prod` in an `infra/` directory,
 - **backend** runs `alembic upgrade head` once in its entrypoint (unless `RUN_MIGRATIONS=false`, see [Migrations](#migrations)), then starts uvicorn with `WEB_CONCURRENCY` workers (2 here). It refuses to start while `JWT_SECRET` is the default `change-me`.
 - **frontend** is nginx serving the built app and proxying `/api/` to the backend. It listens on 8080 inside the container, published on host port 80.
 - Both images run as non-root users (backend UID 10001, frontend nginx UID 101) and install their dependencies from the lockfiles (`uv.lock`, `frontend/bun.lock`).
-- `make backup-db` / `make restore-db FILE=…` dump and restore the database — see [backend/README.md](../backend/README.md#backups).
+- `mise run backup-db` / `mise run restore-db …` dump and restore the database — see [backend/README.md](../backend/README.md#backups).
 
 ### Migrations
 

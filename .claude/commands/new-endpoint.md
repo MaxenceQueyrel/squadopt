@@ -16,5 +16,5 @@ Example: `/new-endpoint assignments`
    - Pydantic request/response models defined at the top of the file (or imported from `api/models/` if a matching model already exists).
 2. Register the new router in `backend/src/api/v1/router.py`.
 3. Follow the existing patterns in `backend/src/api/v1/` — no deviations.
-4. Run `make lint-backend` and fix any issues.
+4. Run `mise run lint-backend` and fix any issues.
 5. Report which files were created or modified.

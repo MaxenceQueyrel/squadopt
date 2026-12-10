@@ -83,7 +83,7 @@ For each wave, in order:
 5. **Merge into the integration branch**, one child at a time, in the main checkout:
    `git merge --no-ff <child>-<slug> -m "Merge #<child>: <child title>"`
    On conflict, resolve it yourself using both issues' intent: read both sides and keep both behaviours, never just take one side. Then `git add` the files and run `git commit --no-edit`.
-6. **Smoke-test the integration** after the wave is merged. Run `make test`, plus `make lint-frontend` if the frontend changed. If something broke from the combination, spawn an `issue-implementer` in fix mode: `WORKDIR` = repo root, `BRANCH` = `PARENT_BRANCH`, the failing output, and the issues involved. Fix this before starting the next wave.
+6. **Smoke-test the integration** after the wave is merged. Run `mise run test`, plus `mise run lint-frontend` if the frontend changed. If something broke from the combination, spawn an `issue-implementer` in fix mode: `WORKDIR` = repo root, `BRANCH` = `PARENT_BRANCH`, the failing output, and the issues involved. Fix this before starting the next wave.
 7. **Clean up** each merged child: `git worktree remove .worktrees/<child>` and `git branch -d <child>-<slug>`. Keep the worktrees of blocked or partial children for inspection.
 
 ### 4b. Single-issue mode
@@ -99,10 +99,10 @@ Spawn one `issue-implementer` (foreground is fine) with `ISSUE: <id>`, `WORKDIR`
 ### 6. Final verification (you, in the main checkout)
 
 Run every command and record pass or fail for each:
-- `make test`
-- `make lint-backend` and `uv run ruff format --check optimizer/src backend/src`
-- `make typecheck-optimizer typecheck-backend`
-- If the frontend changed: `make lint-frontend`, `bun run --cwd=frontend build`, and `make test-e2e`. e2e needs Docker. If it cannot run for environmental reasons, record it as **not run** with the reason. Never record it as passed.
+- `mise run test`
+- `mise run lint-backend` and `uv run ruff format --check optimizer/src backend/src`
+- `mise run typecheck-optimizer ::: typecheck-backend`
+- If the frontend changed: `mise run lint-frontend`, `bun run --cwd=frontend build`, and `mise run test-e2e`. e2e needs Docker. If it cannot run for environmental reasons, record it as **not run** with the reason. Never record it as passed.
 - If there are visual changes that e2e does not cover and the user asked for visual checks, use the `/run` skill to screenshot the affected pages.
 
 If a check fails because of the change, go back to a fix-mode implementer once. If it still fails, open the PR as a **draft** and say why.

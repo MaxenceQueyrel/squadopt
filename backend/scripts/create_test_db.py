@@ -1,6 +1,6 @@
 """Creates the database named in DATABASE_URL if it doesn't exist yet.
 
-`make test-api` runs this before `alembic upgrade head` so the backend tests
+`mise run test-api` runs this before `alembic upgrade head` so the backend tests
 get their own database (`team_manager_test`) on the same Postgres server as
 the dev stack, instead of sharing (and wiping) the dev `team_manager` one.
 

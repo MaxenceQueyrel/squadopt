@@ -44,7 +44,7 @@ Examples:
    - Writing tests if applicable (pytest for Python, etc.)
 
 6. **Verify the implementation** by:
-   - Running relevant tests (`make test-optimizer`, `make test-api`, etc.)
+   - Running relevant tests (`mise run test-optimizer`, `mise run test-api`, etc.)
    - Testing the feature in the app if UI changes are involved (using `/run` skill)
    - Confirming all sub-tasks are completed
 

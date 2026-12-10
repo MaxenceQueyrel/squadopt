@@ -136,7 +136,7 @@ See [example/](example/) for runnable notebooks, including phased allocation wit
 
 ```bash
 # From repo root
-make test-optimizer
+mise run test-optimizer
 
 # Or manually
 cd optimizer
@@ -149,7 +149,7 @@ uv run pytest tests/ -v
 
 ```bash
 # From repo root
-make lint-backend        # covers both optimizer/src and backend/src
+mise run lint-backend        # covers both optimizer/src and backend/src
 
 # Or manually
 uv run ruff check optimizer/src
