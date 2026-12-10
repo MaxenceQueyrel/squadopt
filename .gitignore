@@ -250,3 +250,6 @@ lefthook-local.yml
 
 # Worktrees created by /deliver-issue for parallel sub-issue work
 .worktrees/
+
+# Data
+**/data/**
