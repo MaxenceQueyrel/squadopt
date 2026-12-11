@@ -126,7 +126,7 @@ mise run hooks-install
 mise run infra
 
 # 6. Create the database schema
-cd backend && DEBUG=true uv run alembic upgrade head && cd ..
+mise run migrate
 
 # 7. In a second terminal — API server
 mise run run-backend      # runs on http://localhost:8000
@@ -157,6 +157,7 @@ mise run sync                Sync the whole Python workspace from the lockfile (
 mise run install-backend     Install backend + optimizer dependencies (uv sync)
 mise run install-frontend    Install frontend dependencies (bun install)
 mise run hooks-install       Install git pre-commit hooks (lefthook)
+mise run migrate             Apply database migrations to the dev database
 mise run run-backend         Run API server locally with hot-reload
 mise run run-frontend        Run frontend dev server locally
 

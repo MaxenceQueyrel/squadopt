@@ -95,6 +95,12 @@ dir = "{{config_root}}/backend"
 env = { DEBUG = "true" }
 run = "uv run uvicorn api.main:app --reload --port 8000"
 
+[tasks.migrate]
+description = "Apply database migrations to the dev database"
+dir = "{{config_root}}/backend"
+env = { DEBUG = "true" }
+run = "uv run alembic upgrade head"
+
 [tasks.run-frontend]
 description = "Run the frontend dev server locally"
 dir = "{{config_root}}/frontend"

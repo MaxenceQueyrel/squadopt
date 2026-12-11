@@ -205,7 +205,8 @@ docker compose -f infra/docker-compose.dev.yml up -d postgres
 `DATABASE_URL` (see [Environment variables](#environment-variables)) already points at this service by default. All commands below run from `backend/`, with `DEBUG=true` exported (or in `backend/.env`) or a real `JWT_SECRET`, since the settings refuse the default secret otherwise:
 
 ```bash
-# Apply all migrations (creates the schema + seeds manager/employee roles)
+# Apply all migrations (creates the schema + seeds manager/employee roles);
+# `mise run migrate` from the repo root does the same
 uv run alembic upgrade head
 
 # Roll back one migration / everything
