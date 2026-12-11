@@ -4,8 +4,8 @@
 
 - Use **pytest** for all Python tests.
 - Test files live in the `tests/` directory of each package (`optimizer/tests/`, `backend/tests/`).
-- Run tests with `make test-optimizer` or `make test-api`, or directly via `uv run pytest tests/ -v`.
-- Each backend test is rolled back at teardown, but tests marked `commits` commit for real and delete the users and organizations they create, so the suite runs against its own `team_manager_test` database on the dev Postgres (`make infra`). `make test-api` creates and migrates it first. `backend/tests/conftest.py` defaults `DATABASE_URL` to it and aborts the session if `DATABASE_URL` names any other database. Never point the tests at the dev `team_manager` database.
+- Run tests with `mise run test-optimizer` or `mise run test-api`, or directly via `uv run pytest tests/ -v`.
+- Each backend test is rolled back at teardown, but tests marked `commits` commit for real and delete the users and organizations they create, so the suite runs against its own `team_manager_test` database on the dev Postgres (`mise run infra`). `mise run test-api` creates and migrates it first. `backend/tests/conftest.py` defaults `DATABASE_URL` to it and aborts the session if `DATABASE_URL` names any other database. Never point the tests at the dev `team_manager` database.
 
 ## Typing
 
@@ -56,4 +56,4 @@ Claude Code should not read or include in context the following (cache, build ar
 - `.next/`, `dist/`, `build/` — Build outputs
 - `uv.lock` — Lock file (only commit the source `pyproject.toml`, lock is derived)
 
-Use `make clean` to remove these artifacts.
+Use `mise run clean` to remove these artifacts.

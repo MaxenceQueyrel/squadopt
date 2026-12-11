@@ -34,7 +34,7 @@ squadopt/
 ├── .github/workflows/ci.yml   CI pipeline
 ├── lefthook.yml       git pre-commit hooks
 ├── pyproject.toml     uv workspace root (backend + optimizer)
-└── Makefile           developer shortcuts
+└── mise.toml          toolchain versions and developer tasks
 ```
 
 Each module has its own README:
@@ -48,13 +48,27 @@ Each module has its own README:
 
 ## Prerequisites
 
-| Tool | Minimum version | Purpose |
-|------|----------------|---------|
-| [Docker](https://docs.docker.com/get-docker/) + [Compose](https://docs.docker.com/compose/) | Docker 24 | Full stack, Postgres, e2e tests |
-| [uv](https://docs.astral.sh/uv/getting-started/installation/) | 0.5 | Python workspace (backend + optimizer) |
-| [bun](https://bun.sh/) | 1.1 | Frontend package manager & dev server |
-| [lefthook](https://lefthook.dev/installation/) | 2.1 | Git pre-commit hooks (ruff, ty, biome) |
-| Python | 3.12 | Required by uv — installed automatically |
+| Tool | Purpose |
+|------|---------|
+| [Docker](https://docs.docker.com/get-docker/) + [Compose](https://docs.docker.com/compose/) (Docker 24+) | Full stack, Postgres, e2e tests |
+| [mise](https://mise.jdx.dev/getting-started.html) | Installs the rest of the toolchain and runs the developer tasks |
+
+[mise.toml](mise.toml) pins the other tools, which `mise install` installs:
+
+| Tool | Version | Purpose |
+|------|---------|---------|
+| Python | 3.12 | Backend and optimizer runtime |
+| [uv](https://docs.astral.sh/uv/) | 0.13 | Python workspace (backend + optimizer) |
+| [bun](https://bun.sh/) | 1 | Frontend package manager & dev server |
+| [lefthook](https://lefthook.dev/) | 2 | Git pre-commit hooks (ruff, ty, biome) |
+
+After cloning, install the tools:
+
+```bash
+mise install
+```
+
+[Activate mise](https://mise.jdx.dev/getting-started.html#activate-mise) in your shell so these tools are on your `PATH`, including when git runs the pre-commit hooks.
 
 ---
 
@@ -66,7 +80,7 @@ git clone <repo-url> squadopt
 cd squadopt
 
 # 2. Start the full stack with hot-reload (frontend, backend, Postgres)
-make dev
+mise run dev
 
 # 3. In a second terminal, once the stack is up — create the auth schema
 docker compose -f infra/docker-compose.dev.yml exec backend uv run alembic upgrade head
@@ -83,7 +97,7 @@ Open the frontend, register an account (new accounts get the `manager` role), th
 
 ```bash
 # Stop
-make down
+mise run down
 ```
 
 See [infra/README.md](infra/README.md) for production and advanced Docker usage.
@@ -100,77 +114,80 @@ git clone <repo-url> squadopt
 cd squadopt
 
 # 2. Install Python dependencies (backend + optimizer)
-make install-backend
+mise run install-backend
 
 # 3. Install frontend dependencies
-make install-frontend
+mise run install-frontend
 
 # 4. Install git pre-commit hooks (lefthook: ruff, ty, biome)
-make hooks-install
+mise run hooks-install
 
 # 5. In a first terminal — Postgres on :5432
-make infra
+mise run infra
 
 # 6. Create the database schema
-cd backend && DEBUG=true uv run alembic upgrade head && cd ..
+mise run migrate
 
 # 7. In a second terminal — API server
-make run-backend      # runs on http://localhost:8000
+mise run run-backend      # runs on http://localhost:8000
 
 # 8. In a third terminal — Frontend dev server
-make run-frontend     # runs on http://localhost:3000
+mise run run-frontend     # runs on http://localhost:3000
 ```
 
 The Vite dev server proxies `/api` to `http://localhost:8000`, so the frontend needs no extra configuration.
 
 ---
 
-## All Make targets
+## All mise tasks
+
+Run a task with `mise run <task>`, or several in parallel with `mise run <task> ::: <task>`.
 
 ```
-make dev                 Start full stack in dev mode (Docker, hot-reload)
-make build               Build production images without starting them
-make prod                Build and start production stack (Docker)
-make down                Stop dev containers
-make down-prod           Stop production containers
-make logs                Tail dev container logs
-make infra               Start only Postgres (for local backend/frontend dev)
-make down-infra          Stop the Postgres container
+mise run dev                 Start full stack in dev mode (Docker, hot-reload)
+mise run build               Build production images without starting them
+mise run prod                Build and start production stack (Docker)
+mise run down                Stop dev containers
+mise run down-prod           Stop production containers
+mise run logs                Tail dev container logs
+mise run infra               Start only Postgres (for local backend/frontend dev)
+mise run down-infra          Stop the Postgres container
 
-make sync                Sync the whole Python workspace from the lockfile (all groups)
-make install-backend     Install backend + optimizer dependencies (uv sync)
-make install-frontend    Install frontend dependencies (bun install)
-make hooks-install       Install git pre-commit hooks (lefthook)
-make run-backend         Run API server locally with hot-reload
-make run-frontend        Run frontend dev server locally
+mise run sync                Sync the whole Python workspace from the lockfile (all groups)
+mise run install-backend     Install backend + optimizer dependencies (uv sync)
+mise run install-frontend    Install frontend dependencies (bun install)
+mise run hooks-install       Install git pre-commit hooks (lefthook)
+mise run migrate             Apply database migrations to the dev database
+mise run run-backend         Run API server locally with hot-reload
+mise run run-frontend        Run frontend dev server locally
 
-make test                Run all tests (optimizer + API)
-make test-optimizer      Run optimizer unit tests only
-make test-api            Run backend API tests only (needs Postgres: make infra)
-make test-e2e            Run frontend Playwright end-to-end tests
-make test-e2e-headed     Run e2e tests with the browser window visible
-make test-e2e-ui         Run e2e tests in Playwright's interactive UI mode
+mise run test                Run all tests (optimizer + API)
+mise run test-optimizer      Run optimizer unit tests only
+mise run test-api            Run backend API tests only (needs Postgres: mise run infra)
+mise run test-e2e            Run frontend Playwright end-to-end tests
+mise run test-e2e-headed     Run e2e tests with the browser window visible
+mise run test-e2e-ui         Run e2e tests in Playwright's interactive UI mode
 
-make lint-backend        Lint optimizer + backend with ruff
-make format-backend      Format optimizer + backend with ruff
-make typecheck-optimizer Type-check the optimizer with ty
-make typecheck-backend   Type-check the backend with ty
-make lint-frontend       Lint frontend with biome
-make format-frontend     Format frontend with biome
+mise run lint-backend        Lint optimizer + backend with ruff
+mise run format-backend      Format optimizer + backend with ruff
+mise run typecheck-optimizer Type-check the optimizer with ty
+mise run typecheck-backend   Type-check the backend with ty
+mise run lint-frontend       Lint frontend with biome
+mise run format-frontend     Format frontend with biome
 
-make help                List targets with their descriptions
-make clean               Remove caches and build artifacts
+mise tasks                   List tasks with their descriptions
+mise run clean               Remove caches and build artifacts
 ```
 
 ### Backend tests use their own database
 
-`make test-api` runs against a separate `team_manager_test` database on the dev Postgres (`:5432`, started by `make infra`). It never touches the dev `team_manager` database. The target creates the test database if it doesn't exist, applies the Alembic migrations, then runs pytest. Each test's writes are rolled back at teardown, but a few tests commit for real, so [backend/tests/conftest.py](backend/tests/conftest.py) aborts the run if `DATABASE_URL` names any other database.
+`mise run test-api` runs against a separate `team_manager_test` database on the dev Postgres (`:5432`, started by `mise run infra`). It never touches the dev `team_manager` database. The task creates the test database if it doesn't exist, applies the Alembic migrations, then runs pytest. Each test's writes are rolled back at teardown, but a few tests commit for real, so [backend/tests/conftest.py](backend/tests/conftest.py) aborts the run if `DATABASE_URL` names any other database.
 
-To use another Postgres server, override the test URL (the database name must stay `team_manager_test`): `make test-api TEST_DATABASE_URL=postgresql+psycopg://user:pass@host:5433/team_manager_test`. `make test-api` ignores `DATABASE_URL`.
+To use another Postgres server, override the test URL (the database name must stay `team_manager_test`): `TEST_DATABASE_URL=postgresql+psycopg://user:pass@host:5433/team_manager_test mise run test-api`. `mise run test-api` ignores `DATABASE_URL`.
 
 ### End-to-end tests run in their own stack
 
-`make test-e2e` (and its `-headed` / `-ui` variants) never touches the app you run by hand, so you can keep `make run-backend` + `make run-frontend` up while it runs:
+`mise run test-e2e` (and its `-headed` / `-ui` variants) never touches the app you run by hand, so you can keep `mise run run-backend` + `mise run run-frontend` up while it runs:
 
 | | Manual app | E2E run |
 |---|---|---|
@@ -184,20 +201,20 @@ To use another Postgres server, override the test URL (the database name must st
 
 ## Continuous integration
 
-Every pull request (and every push to `main`/`dev`) runs [.github/workflows/ci.yml](.github/workflows/ci.yml), which mirrors the Makefile targets above as independent, parallel jobs:
+Every pull request (and every push to `main`/`dev`) runs [.github/workflows/ci.yml](.github/workflows/ci.yml), which mirrors the mise tasks above as independent, parallel jobs:
 
 | Job | What it runs |
 |-----|--------------|
-| `lint-backend` | `make lint-backend` (ruff) |
+| `lint-backend` | `mise run lint-backend` (ruff) |
 | `format-backend` | `ruff format --check` over `optimizer/src` and `backend/src` |
-| `typecheck-optimizer` | `make typecheck-optimizer` (ty) |
-| `typecheck-backend` | `make typecheck-backend` (ty) |
-| `test-optimizer` | `make test-optimizer` (pytest) |
-| `test-api` | `make test-api` against a Postgres service container (creates and migrates `team_manager_test`, then runs pytest) |
-| `lint-frontend` | `make lint-frontend` (biome) |
+| `typecheck-optimizer` | `mise run typecheck-optimizer` (ty) |
+| `typecheck-backend` | `mise run typecheck-backend` (ty) |
+| `test-optimizer` | `mise run test-optimizer` (pytest) |
+| `test-api` | `mise run test-api` against a Postgres service container (creates and migrates `team_manager_test`, then runs pytest) |
+| `lint-frontend` | `mise run lint-frontend` (biome) |
 | `format-frontend` | `biome format` check (no `--write`) over the frontend source |
 | `build-frontend` | `bun run build` (`tsc -b && vite build`) |
-| `e2e` | `make test-e2e` (Playwright), which provisions its own Postgres — only on pushes to `main` or a manual [workflow dispatch](../../actions/workflows/ci.yml), since it spins up the full stack |
+| `e2e` | `mise run test-e2e` (Playwright), which provisions its own Postgres — only on pushes to `main` or a manual [workflow dispatch](../../actions/workflows/ci.yml), since it spins up the full stack |
 
 Pull requests also get a `license/cla` check from the [CLA Assistant](https://cla-assistant.io) GitHub App, which checks that every commit author has signed the [Contributor License Agreement](CLA.md) (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
@@ -224,7 +241,7 @@ After the first release, make both packages public (GitHub profile → Packages 
 
 ## Configuration
 
-The defaults match the local stack, except that the backend refuses to start with the default `JWT_SECRET` unless `DEBUG=true`. `make run-backend` and the Docker dev stack set `DEBUG=true`; local `alembic` and `backend/scripts/*.py` commands need it too (prefix the command with `DEBUG=true`, or put it in `backend/.env`), or a real `JWT_SECRET`. [.env.example](.env.example) lists every variable:
+The defaults match the local stack, except that the backend refuses to start with the default `JWT_SECRET` unless `DEBUG=true`. `mise run run-backend` and the Docker dev stack set `DEBUG=true`; local `alembic` and `backend/scripts/*.py` commands need it too (prefix the command with `DEBUG=true`, or put it in `backend/.env`), or a real `JWT_SECRET`. [.env.example](.env.example) lists every variable:
 
 ```dotenv
 # Backend
@@ -244,7 +261,7 @@ SOLVER_START_SCAN_BUDGET_SECONDS=60
 VITE_API_URL=http://localhost:8000
 ```
 
-To override a value, export it as an environment variable. The backend also reads a `.env` file from the directory it runs in, which is `backend/` for `make run-backend`. Vite reads its own `.env` from `frontend/`. The Docker stacks set their variables in the compose files.
+To override a value, export it as an environment variable. The backend also reads a `.env` file from the directory it runs in, which is `backend/` for `mise run run-backend`. Vite reads its own `.env` from `frontend/`. The Docker stacks set their variables in the compose files.
 
 All data is in **Postgres** (`DATABASE_URL`): users, roles, permissions, refresh tokens, organizations and organization members, and each organization's business data (skills, roles, tags, people, projects, assignments, teams), managed with SQLAlchemy + Alembic — see [backend/README.md](backend/README.md#data-layer).
 

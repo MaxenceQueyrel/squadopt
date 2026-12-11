@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the frontend Playwright suite against its own isolated stack, so it can
-# run alongside the dev app (make run-backend / make run-frontend) without
+# run alongside the dev app (mise run run-backend / mise run run-frontend) without
 # sharing any state with it:
 #   - a throwaway tmpfs Postgres on :5433 (infra/docker-compose.e2e.yml)
 #   - a backend on :8001, all its data in that Postgres

@@ -27,10 +27,10 @@ The [README](README.md) has everything you need:
 
 - [Prerequisites](README.md#prerequisites): Docker, uv, bun and lefthook.
 - [Quickstart with Docker](README.md#quickstart-with-docker-recommended) or [without Docker](README.md#quickstart-without-docker).
-- [All Make targets](README.md#all-make-targets) for running, testing, linting and formatting each package.
+- [All mise tasks](README.md#all-mise-tasks) for running, testing, linting and formatting each package.
 - [Configuration](README.md#configuration) for the environment variables.
 
-Run `make hooks-install` once after cloning. The pre-commit hooks run ruff, ty and biome on the files you stage. Don't bypass them with `--no-verify`.
+Run `mise run hooks-install` once after cloning. The pre-commit hooks run ruff, ty and biome on the files you stage. Don't bypass them with `--no-verify`.
 
 Code conventions (typing, docstrings, module boundaries) are in [CLAUDE.md](CLAUDE.md). The main ones:
 
@@ -46,9 +46,9 @@ Code conventions (typing, docstrings, module boundaries) are in [CLAUDE.md](CLAU
 
    | Package | Commands |
    |---------|----------|
-   | optimizer | `make test-optimizer typecheck-optimizer lint-backend` |
-   | backend | `make test-api typecheck-backend lint-backend` (needs Postgres: `make infra`) |
-   | frontend | `make lint-frontend` and `bun run --cwd=frontend build` |
+   | optimizer | `mise run test-optimizer ::: typecheck-optimizer ::: lint-backend` |
+   | backend | `mise run test-api ::: typecheck-backend ::: lint-backend` (needs Postgres: `mise run infra`) |
+   | frontend | `mise run lint-frontend` and `bun run --cwd=frontend build` |
 
 3. Write commit messages as `<type>: <imperative summary in lower case>`, where the type is `feat`, `fix`, `refactor`, `test` or `docs`, for example `fix: count alternative differences in assignments, not people`.
 4. In the pull request description, link the issue it resolves (`Closes #123`) and explain what changed and how you tested it.

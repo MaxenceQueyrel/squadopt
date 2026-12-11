@@ -42,7 +42,7 @@ from api.repositories.team_repository import TeamRepository  # noqa: E402
 if engine.url.database != TEST_DATABASE:
     pytest.exit(
         f"Backend tests must run against the {TEST_DATABASE!r} database, "
-        f"not {engine.url.database!r}. Run them with `make test-api`."
+        f"not {engine.url.database!r}. Run them with `mise run test-api`."
     )
 
 

@@ -13,28 +13,21 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  PYTHON_VERSION: "3.12"
-
 jobs:
   lint-backend:
     name: Lint (ruff)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.0.1
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - run: make lint-backend
+      - uses: jdx/mise-action@v5
+      - run: mise run lint-backend
 
   format-backend:
     name: Format check (ruff)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.0.1
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: jdx/mise-action@v5
       - run: uv run ruff format --check optimizer/src backend/src
 
   typecheck-optimizer:
@@ -42,30 +35,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.0.1
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - run: make typecheck-optimizer
+      - uses: jdx/mise-action@v5
+      - run: mise run typecheck-optimizer
 
   typecheck-backend:
     name: Typecheck backend (ty)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.0.1
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - run: make typecheck-backend
+      - uses: jdx/mise-action@v5
+      - run: mise run typecheck-backend
 
   test-optimizer:
     name: Test optimizer (pytest)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.0.1
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - run: make test-optimizer
+      - uses: jdx/mise-action@v5
+      - run: mise run test-optimizer
 
   test-api:
     name: Test backend (pytest)
@@ -85,19 +72,17 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.0.1
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      # make test-api creates and migrates its own team_manager_test database
+      - uses: jdx/mise-action@v5
+      # mise run test-api creates and migrates its own team_manager_test database
       # on this server before running pytest.
-      - run: make test-api
+      - run: mise run test-api
 
   lint-frontend:
     name: Lint (biome)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: jdx/mise-action@v5
       - name: Cache bun install cache
         uses: actions/cache@v6
         with:
@@ -106,14 +91,14 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
       - working-directory: frontend
         run: bun install --frozen-lockfile
-      - run: make lint-frontend
+      - run: mise run lint-frontend
 
   format-frontend:
     name: Format check (biome)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: jdx/mise-action@v5
       - name: Cache bun install cache
         uses: actions/cache@v6
         with:
@@ -131,7 +116,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: jdx/mise-action@v5
       - name: Cache bun install cache
         uses: actions/cache@v6
         with:
@@ -154,13 +139,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.0.1
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - uses: oven-sh/setup-bun@v2
+      - uses: jdx/mise-action@v5
       - working-directory: frontend
         run: bun install --frozen-lockfile
       - name: Install Playwright browsers
         working-directory: frontend
         run: bunx playwright install --with-deps chromium
-      - run: make test-e2e
+      - run: mise run test-e2e

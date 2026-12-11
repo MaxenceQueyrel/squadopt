@@ -9,28 +9,28 @@ This repository is a prescriptive analytics engine for team formation. It models
 Use the following commands from the **repository root** for routine development, testing, and linting:
 
 ### Docker Stack Management
-* **Start Dev Environment (Hot-Reload):** `make dev`
-* **Stop Dev Environment:** `make down`
-* **Show Dev Logs:** `make logs`
-* **Start Prod Environment:** `make prod`
+* **Start Dev Environment (Hot-Reload):** `mise run dev`
+* **Stop Dev Environment:** `mise run down`
+* **Show Dev Logs:** `mise run logs`
+* **Start Prod Environment:** `mise run prod`
 
 ### Backend & Optimizer (Python 3.12, managed with `uv`)
-* **Install Dependencies (Full Workspace):** `make install-backend` (runs `uv sync --all-groups`)
-* **Run API Server (Hot-Reload, localhost:8000):** `make run-backend` (runs `uvicorn api.main:app`)
-* **Run All Python Tests (Optimizer + Backend):** `make test`
-* **Run Optimizer Tests Only:** `make test-optimizer` (or `cd optimizer && uv run pytest tests/ -v`)
-* **Run Backend API Tests Only:** `make test-api` (or `cd backend && uv run pytest tests/ -v`)
+* **Install Dependencies (Full Workspace):** `mise run install-backend` (runs `uv sync --all-groups`)
+* **Run API Server (Hot-Reload, localhost:8000):** `mise run run-backend` (runs `uvicorn api.main:app`)
+* **Run All Python Tests (Optimizer + Backend):** `mise run test`
+* **Run Optimizer Tests Only:** `mise run test-optimizer` (or `cd optimizer && uv run pytest tests/ -v`)
+* **Run Backend API Tests Only:** `mise run test-api` (or `cd backend && uv run pytest tests/ -v`)
 * **Run a Single Target Test:**
   * **Optimizer:** `cd optimizer && uv run pytest tests/test_solver.py -k test_joint_solving -v`
   * **Backend:** `cd backend && uv run pytest tests/test_people.py -k test_create_person -v`
-* **Lint Code (Ruff):** `make lint-backend` (runs `uv run ruff check optimizer/src backend/src`)
-* **Clean Artifacts/Caches:** `make clean`
+* **Lint Code (Ruff):** `mise run lint-backend` (runs `uv run ruff check optimizer/src backend/src`)
+* **Clean Artifacts/Caches:** `mise run clean`
 
 ### Frontend (React 19 + TypeScript, managed with `bun`)
-* **Install Dependencies:** `make install-frontend` (runs `cd frontend && bun install`)
-* **Run Frontend Dev Server (localhost:3000):** `make run-frontend` (runs `cd frontend && bun run dev`)
+* **Install Dependencies:** `mise run install-frontend` (runs `cd frontend && bun install`)
+* **Run Frontend Dev Server (localhost:3000):** `mise run run-frontend` (runs `cd frontend && bun run dev`)
 * **Build Production Bundle:** `cd frontend && bun run build` (runs `tsc -b && vite build`)
-* **Lint TypeScript/React:** `make lint-frontend` (runs `cd frontend && bun run lint`)
+* **Lint TypeScript/React:** `mise run lint-frontend` (runs `cd frontend && bun run lint`)
 
 ---
 

@@ -18,7 +18,7 @@ infra/.env.prod
 # ── Docker ────────────────────────────────────────────────────────────────────
 # (keep docker-compose files but ignore generated runtime artifacts)
 
-# ── Database backups (make backup-db) ─────────────────────────────────────────
+# ── Database backups (mise run backup-db) ─────────────────────────────────────
 /backups/
 
 # ── Byte-compiled / optimized / DLL files ─────────────────────────────────────

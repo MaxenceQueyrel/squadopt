@@ -30,7 +30,7 @@ Examples:
    - `## Summary` — a few bullet points describing what changed and why, grounded in the actual diff (real file paths, function/component names), not a restatement of the issue.
    - `## Related issue` — `Closes #<issue-id>` (only use `Closes` if the diff fully addresses the issue; otherwise use `Relates to #<issue-id>`).
    - `## Sub-tasks` — the issue's checklist reproduced with accurate `[x]`/`[ ]` state based on step 3.
-   - `## Test plan` — a markdown checklist of how the change was/should be verified (tests run, manual steps), based on what's evidenced in the diff/commits (test files added/changed, `make test-*` runs) rather than invented steps.
+   - `## Test plan` — a markdown checklist of how the change was/should be verified (tests run, manual steps), based on what's evidenced in the diff/commits (test files added/changed, `mise run test-*` runs) rather than invented steps.
 
 5. **Push and create the PR**:
    - Confirm with the user before pushing if the branch has no upstream tracking branch yet, or before any force-push.

@@ -38,7 +38,7 @@ Examples:
    - If the user is stuck, give a bigger hint before jumping to a full implementation — escalate gradually rather than defaulting to writing the code.
 
 7. **Verify the full implementation** once all steps are done:
-   - Run relevant tests (`make test-optimizer`, `make test-api`, etc.).
+   - Run relevant tests (`mise run test-optimizer`, `mise run test-api`, etc.).
    - Test the feature in the app if UI changes are involved (using `/run` skill).
    - Confirm all sub-tasks are completed.
 
