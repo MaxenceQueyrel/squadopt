@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "squadopt.fullname" . }}-backend
+  labels:
+    {{- include "squadopt.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  replicas: {{ .Values.backend.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "squadopt.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: backend
+  template:
+    metadata:
+      labels:
+        {{- include "squadopt.labels" . | nindent 8 }}
+        app.kubernetes.io/component: backend
+    spec:
+      initContainers:
+        # Only reads the database: the migration Job is what migrates it.
+        - name: wait-for-migrations
+          image: {{ include "squadopt.backendImage" . }}
+          command: [python, scripts/wait_for_db.py, --migrated]
+          env:
+            {{- include "squadopt.backendSecretEnv" . | nindent 12 }}
+          securityContext:
+            {{- include "squadopt.containerSecurityContext" . | nindent 12 }}
+      containers:
+        - name: backend
+          image: {{ include "squadopt.backendImage" . }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            {{- include "squadopt.backendSecretEnv" . | nindent 12 }}
+            - name: RUN_MIGRATIONS
+              value: "false"
+            - name: WEB_CONCURRENCY
+              value: {{ .Values.backend.webConcurrency | quote }}
+            - name: SOLVER_TIME_LIMIT_SECONDS
+              value: {{ .Values.backend.solverTimeLimitSeconds | quote }}
+            - name: SOLVER_START_SCAN_BUDGET_SECONDS
+              value: {{ .Values.backend.solverStartScanBudgetSeconds | quote }}
+            - name: CORS_ORIGINS
+              value: {{ .Values.backend.corsOrigins | quote }}
+          # Keeps serving until the proxies have stopped sending requests here:
+          # without it, every rollout answers a few of them with 502.
+          lifecycle:
+            preStop:
+              exec:
+                command: [sleep, "5"]
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+          securityContext:
+            {{- include "squadopt.containerSecurityContext" . | nindent 12 }}
+          {{- with .Values.backend.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "squadopt.fullname" . }}-backend
+  labels:
+    {{- include "squadopt.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  selector:
+    {{- include "squadopt.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

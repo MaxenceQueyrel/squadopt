@@ -27,7 +27,7 @@ squadopt/
 │   ├── docker-compose.dev.yml   local development
 │   ├── docker-compose.yml       production
 │   ├── docker-compose.e2e.yml   throwaway Postgres for the e2e suite
-│   ├── k8s/                     placeholder
+│   ├── helm/squadopt/           Helm chart for Kubernetes
 │   └── terraform/               placeholder
 ├── scripts/
 │   └── test-e2e.sh    runs Playwright against an isolated stack

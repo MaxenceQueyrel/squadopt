@@ -1,0 +1,64 @@
+backend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/maxencequeyrel/squadopt-backend
+    # Defaults to the chart's appVersion.
+    tag: ""
+  resources: {}
+  # uvicorn workers per pod. Prefer raising replicaCount.
+  webConcurrency: 1
+  # Raising either limit lengthens the worst-case request: see "Solver time
+  # limits" in infra/README.md.
+  solverTimeLimitSeconds: 10
+  solverStartScanBudgetSeconds: 60
+  # Comma-separated origins. The chart serves the UI and the API on the same
+  # host, so it's only needed for a UI hosted elsewhere.
+  corsOrigins: ""
+
+frontend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/maxencequeyrel/squadopt-frontend
+    # Defaults to the chart's appVersion.
+    tag: ""
+  resources: {}
+
+jwt:
+  # Secret with a JWT_SECRET key. The chart doesn't create it.
+  existingSecret: squadopt-jwt
+
+database:
+  # Secret with a DATABASE_URL key (postgresql+psycopg://user:password@host:5432/db).
+  # The chart doesn't create it. Ignored when postgresql.enabled is true.
+  existingSecret: squadopt-database
+
+# Runs Postgres in the release as a CloudNativePG Cluster. The CloudNativePG
+# operator must already be installed.
+postgresql:
+  enabled: false
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:16
+  storage:
+    size: 10Gi
+    # Defaults to the cluster's default StorageClass.
+    storageClass: ""
+
+# Needs a Gateway API controller and an existing Gateway: the chart never
+# creates one.
+httpRoute:
+  enabled: true
+  # Gateways to attach to, e.g. [{name: my-gateway, namespace: gateway-system}].
+  # Without any, the app isn't reachable through the route.
+  parentRefs: []
+  # Defaults to every hostname the Gateway accepts.
+  hostnames: []
+
+ingress:
+  enabled: false
+  # Defaults to the cluster's default IngressClass.
+  className: ""
+  # Solves can take minutes: raise the controller's read timeout to 300 s here,
+  # e.g. nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+  annotations: {}
+  # Defaults to every host.
+  host: ""

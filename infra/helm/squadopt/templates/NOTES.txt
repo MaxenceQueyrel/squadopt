@@ -1,0 +1,14 @@
+SquadOpt {{ .Values.backend.image.tag | default .Chart.AppVersion }} is starting. The backend pods wait for the migrations:
+
+  kubectl -n {{ .Release.Namespace }} logs -f job/{{ include "squadopt.fullname" . }}-migrate-{{ .Release.Revision }} --all-containers
+{{- if and .Values.httpRoute.enabled (not .Values.httpRoute.parentRefs) }}
+
+WARNING: httpRoute.parentRefs is empty, so no Gateway serves the app. Set it to
+your Gateway, e.g. --set 'httpRoute.parentRefs[0].name=my-gateway'.
+{{- end }}
+
+To reach the app without a Gateway or an Ingress:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "squadopt.fullname" . }}-frontend 8080:80
+
+then open http://localhost:8080.

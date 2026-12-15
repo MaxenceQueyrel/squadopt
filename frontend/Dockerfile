@@ -24,6 +24,10 @@ RUN bun run build
 # 1024, hence port 8080.
 FROM nginxinc/nginx-unprivileged:stable-alpine AS production
 COPY --from=builder /app/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# The image's entrypoint renders it to conf.d/default.conf at startup, replacing
+# the environment variables it names.
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+# No trailing slash: nginx would then strip /api/ from the proxied paths.
+ENV BACKEND_URL=http://backend:8000
 EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]

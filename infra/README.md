@@ -1,6 +1,6 @@
 # Infra
 
-Docker Compose configurations for local development and production deployment.
+Docker Compose configurations for local development and production deployment, and a Helm chart for Kubernetes.
 
 ---
 
@@ -11,11 +11,11 @@ infra/
 ├── docker-compose.dev.yml   Hot-reload development stack
 ├── docker-compose.yml       Production stack
 ├── .env.prod.example        Production secrets template (copy to .env.prod, git-ignored)
-├── k8s/                     Kubernetes manifests (future)
+├── helm/squadopt/           Helm chart (see Install on Kubernetes)
 └── terraform/               IaC modules & environments (future)
 ```
 
-The production nginx config, which serves the frontend and proxies `/api/` to the backend, is [frontend/nginx.conf](../frontend/nginx.conf), built into the frontend image.
+The production nginx config, which serves the frontend and proxies `/api/` to the backend, is [frontend/nginx.conf.template](../frontend/nginx.conf.template), built into the frontend image. The container renders it at startup with the backend's address from `BACKEND_URL`.
 
 ---
 
@@ -119,17 +119,115 @@ A host only needs `docker-compose.yml` and `.env.prod` in an `infra/` directory,
 
 The backend image's entrypoint (`backend/scripts/docker-entrypoint.sh`) runs `alembic upgrade head` before starting the server when `RUN_MIGRATIONS` is `true`, which is the default. With a single backend container, as in this stack, leave it unset: the database is migrated on every start, before uvicorn forks its workers.
 
-With more than one backend replica (`docker compose up --scale backend=2`, Kubernetes), every replica would migrate at startup and race on the schema. Set `RUN_MIGRATIONS=false` on the replicas and run the migration once, as its own step, before starting or upgrading them:
+With more than one backend replica (`docker compose up --scale backend=2`), every replica would migrate at startup and race on the schema. Set `RUN_MIGRATIONS=false` on the replicas and run the migration once, as its own step, before starting or upgrading them:
 
 ```bash
 docker compose -f infra/docker-compose.yml run --rm -e RUN_MIGRATIONS=false backend alembic upgrade head
 ```
 
-Any value other than `true` skips the migration.
+Any value other than `true` skips the migration. The Helm chart does all this itself (see [Upgrade and roll back](#upgrade-and-roll-back)).
 
 ### Volumes
 
 - `postgres_data` holds the Postgres database.
+
+---
+
+## Install on Kubernetes
+
+The Helm chart in [helm/squadopt/](helm/squadopt/) runs the same two images as the production stack. Its options are documented in [values.yaml](helm/squadopt/values.yaml).
+
+### What the cluster needs
+
+- Helm 3 or 4, and a namespace to install into.
+- A way in, either of:
+  - a [Gateway API](https://gateway-api.sigs.k8s.io/) controller and an existing `Gateway` (the default). The chart attaches an `HTTPRoute` to it and never creates a `Gateway`.
+  - an Ingress controller.
+- A database, either of:
+  - a Postgres you already have (the default);
+  - the [CloudNativePG](https://cloudnative-pg.io/) operator, which runs Postgres in the cluster for you.
+
+### Create the secrets
+
+```bash
+kubectl create namespace squadopt
+
+# Signs access and refresh tokens
+kubectl -n squadopt create secret generic squadopt-jwt \
+  --from-literal=JWT_SECRET="$(openssl rand -hex 32)"
+
+# Only with your own Postgres. URL-encode special characters in the password.
+kubectl -n squadopt create secret generic squadopt-database \
+  --from-literal=DATABASE_URL='postgresql+psycopg://user:password@host:5432/squadopt'
+```
+
+To use other names, set `jwt.existingSecret` and `database.existingSecret`.
+
+### Install
+
+Write your settings to a `my-values.yaml`:
+
+```yaml
+httpRoute:
+  parentRefs:
+    - name: my-gateway
+      namespace: gateway-system
+  hostnames: [squadopt.example.com]
+
+# Omit to use the database in the squadopt-database secret
+postgresql:
+  enabled: true
+```
+
+Then install a release. Each one publishes the chart with the same version as the images:
+
+```bash
+helm install squadopt oci://ghcr.io/maxencequeyrel/charts/squadopt --version X.Y.Z \
+  -n squadopt -f my-values.yaml --wait
+```
+
+Or install from a checkout. The chart's own version there is `0.0.0-dev`, which has no images, so choose a published tag:
+
+```bash
+helm install squadopt infra/helm/squadopt -n squadopt -f my-values.yaml --wait \
+  --set backend.image.tag=X.Y.Z --set frontend.image.tag=X.Y.Z
+```
+
+The backend pods stay in `Init` until the database is up and migrated. If they don't get past it, read the migration's logs: `kubectl -n squadopt logs -l app.kubernetes.io/component=migration --all-containers`.
+
+### Use an Ingress instead
+
+```yaml
+httpRoute:
+  enabled: false
+ingress:
+  enabled: true
+  className: nginx
+  host: squadopt.example.com
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+```
+
+`Ingress` has no standard timeout setting, so raise your controller's own, as the annotation above does for ingress-nginx. Its 60 s default cuts off long solves. The `HTTPRoute` already allows 300 s (see [Solver time limits](#solver-time-limits)).
+
+### Upgrade and roll back
+
+```bash
+helm upgrade squadopt oci://ghcr.io/maxencequeyrel/charts/squadopt --version X.Y.Z \
+  -n squadopt -f my-values.yaml --wait
+```
+
+Every install and upgrade creates a Job that runs `alembic upgrade head`. The new backend pods wait for it before they start, while the old ones keep serving, so for a short time the old version runs on the new schema. If the migration fails, the old pods stay in place. Migrations never run at the same time: a second Job waits for the first one's lock on the database.
+
+`helm rollback` brings back the previous images but doesn't undo migrations. The older version then runs on the newer schema, and its migration Job fails with `Can't locate revision`, which you can ignore. Back up the database before upgrading if you may need to return to the old schema.
+
+### Uninstall
+
+`helm uninstall squadopt -n squadopt` keeps the CloudNativePG database, and installing again under the same name picks it up. To delete the database **and its data**:
+
+```bash
+kubectl -n squadopt delete clusters.postgresql.cnpg.io squadopt-postgresql
+```
 
 ---
 
@@ -142,6 +240,7 @@ Local development reads the `.env` file at the repo root (copy `.env.example`). 
 | `DEBUG` | `true` | _(unset / false)_ | Enable debug mode |
 | `CORS_ORIGINS` | `http://localhost:3000` | `http://localhost` | Allowed CORS origins |
 | `WEB_CONCURRENCY` | _(unused, `--reload`)_ | `2` | Number of uvicorn worker processes in the production image. On Kubernetes, scale with replicas instead |
+| `BACKEND_URL` | _(unused)_ | `http://backend:8000` | Where the production frontend's nginx proxies `/api/`. No trailing slash |
 | `DATABASE_URL` | `postgresql+psycopg://team_manager:team_manager@postgres:5432/team_manager` | _(required, `infra/.env.prod`)_ | Postgres connection string |
 | `JWT_SECRET` | `change-me` | _(required, `infra/.env.prod`)_ | Token signing secret; the default is refused unless `DEBUG=true` |
 | `POSTGRES_PASSWORD` | `team_manager` | _(required, `infra/.env.prod`)_ | Password of the `team_manager` Postgres role |
@@ -169,11 +268,10 @@ A request makes several CBC calls, so its worst case is a multiple of the per-ca
 
 These assume every call runs to its limit. Most calls (capacity models, small teams) take milliseconds, so real requests finish far sooner.
 
-The production frontend proxies `/api/` with `proxy_read_timeout 300s` ([frontend/nginx.conf](../frontend/nginx.conf)). If a request outlasts it, nginx answers 504 while the backend keeps solving. When raising either solver variable, raise `proxy_read_timeout` above the new worst case, and do the same for any load balancer or ingress in front of the stack.
+The production frontend proxies `/api/` with `proxy_read_timeout 300s` ([frontend/nginx.conf.template](../frontend/nginx.conf.template)). If a request outlasts it, nginx answers 504 while the backend keeps solving. When raising either solver variable, raise `proxy_read_timeout` above the new worst case, and do the same for any load balancer or ingress in front of the stack. On Kubernetes, the chart's `HTTPRoute` has the same 300 s limit, set in [httproute.yaml](helm/squadopt/templates/httproute.yaml).
 
 ---
 
 ## Future
 
-- **k8s/** — Kubernetes manifests and a Helm chart are planned.
 - **terraform/** — Cloud provisioning modules are planned.

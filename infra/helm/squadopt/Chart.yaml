@@ -1,0 +1,10 @@
+apiVersion: v2
+name: squadopt
+description: Team management with Operations Research optimization
+type: application
+# Releases set both to the release's version when they package the chart.
+version: 0.0.0-dev
+appVersion: 0.0.0-dev
+home: https://github.com/MaxenceQueyrel/squadopt
+sources:
+  - https://github.com/MaxenceQueyrel/squadopt
