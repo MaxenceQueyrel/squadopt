@@ -1,6 +1,6 @@
 # Infra
 
-Docker Compose configurations for local development and production deployment, and a Helm chart for Kubernetes.
+Docker Compose configurations for local development and production deployment, a Helm chart for Kubernetes, and a local k3d cluster to test it on.
 
 ---
 
@@ -12,6 +12,7 @@ infra/
 ├── docker-compose.yml       Production stack
 ├── .env.prod.example        Production secrets template (copy to .env.prod, git-ignored)
 ├── helm/squadopt/           Helm chart (see Install on Kubernetes)
+├── k3d/                     Local Kubernetes cluster (see Local Kubernetes)
 └── terraform/               IaC modules & environments (future)
 ```
 
@@ -135,7 +136,7 @@ Any value other than `true` skips the migration. The Helm chart does all this it
 
 ## Install on Kubernetes
 
-The Helm chart in [helm/squadopt/](helm/squadopt/) runs the same two images as the production stack. Its options are documented in [values.yaml](helm/squadopt/values.yaml).
+The Helm chart in [helm/squadopt/](helm/squadopt/) runs the same two images as the production stack. Its options are documented in [values.yaml](helm/squadopt/values.yaml). To try it on your machine, see [Local Kubernetes](#local-kubernetes).
 
 ### What the cluster needs
 
@@ -228,6 +229,45 @@ Every install and upgrade creates a Job that runs `alembic upgrade head`. The ne
 ```bash
 kubectl -n squadopt delete clusters.postgresql.cnpg.io squadopt-postgresql
 ```
+
+---
+
+## Local Kubernetes
+
+A [k3d](https://k3d.io/) cluster, for trying the Helm chart and running Tilt on your machine. It needs only Docker and [mise](https://mise.jdx.dev/), which installs the pinned `k3d`, `kubectl`, `helm` and `tilt`:
+
+```bash
+mise install
+mise run cluster-up     # create the cluster, or finish setting it up; safe to run again
+mise run cluster-down   # delete the cluster and its registry
+```
+
+`cluster-up` returns once the Gateway is programmed and the CloudNativePG operator is running. The first run takes a minute or two, mostly to pull images. It switches `kubectl` to the `k3d-squadopt` context.
+
+### What's in it
+
+| | |
+|---|---|
+| Nodes | One server and one agent, running the k3s image pinned in [k3d/cluster.yaml](k3d/cluster.yaml) |
+| Gateway API | k3s's built-in Traefik with its Gateway API provider on ([k3d/traefik-config.yaml](k3d/traefik-config.yaml)), and the standard Gateway API CRDs that k3s ships |
+| Shared Gateway | `shared` in namespace `gateway-system` ([k3d/gateway.yaml](k3d/gateway.yaml)). It accepts HTTP routes from every namespace and answers on <http://localhost:8080> |
+| Database | The [CloudNativePG](https://cloudnative-pg.io/) operator, in namespace `cnpg-system` |
+| Registry | `k3d-squadopt-registry`. Push to `localhost:5005`, and pull from inside the cluster as `k3d-squadopt-registry:5000` |
+
+To expose an app, attach its `HTTPRoute` to the shared Gateway. For the chart:
+
+```yaml
+httpRoute:
+  parentRefs:
+    - name: shared
+      namespace: gateway-system
+```
+
+Ports 8080 and 5005 must be free on the host.
+
+### Versions
+
+The k3s image tag also sets the Traefik and Gateway API CRD versions, because k3s bundles them. That's why the CRDs aren't installed separately: a second copy would conflict with the one k3s manages. When you bump the image, keep `kubectl` in [mise.toml](../mise.toml) on the same minor version. The CloudNativePG chart version is pinned in the `cluster-up` task.
 
 ---
 

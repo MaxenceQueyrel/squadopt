@@ -8,6 +8,12 @@ python = "3.12"
 uv = "0.13"
 bun = "1"
 lefthook = "2"
+# Exact versions, so the local cluster matches CI's. Keep kubectl on the same
+# minor as the k3s image in infra/k3d/cluster.yaml.
+k3d = "5.9.0"
+kubectl = "1.37.4"
+helm = "4.3.3"
+tilt = "0.38.0"
 
 # ── Docker ────────────────────────────────────────────────────────────────────
 
@@ -42,6 +48,27 @@ run = "docker compose -f infra/docker-compose.dev.yml up postgres"
 [tasks.down-infra]
 description = "Stop and remove infrastructure containers"
 run = "docker compose -f infra/docker-compose.dev.yml down postgres"
+
+# ── Local Kubernetes (k3d) ────────────────────────────────────────────────────
+
+# The Gateway API CRDs come with k3s, version pinned by its image. Each step
+# is safe to repeat, so the task also finishes a half-built cluster.
+[tasks.cluster-up]
+description = "Create the local k3d cluster with Traefik's Gateway and CloudNativePG, and wait until ready"
+env = { SQUADOPT_K3D_DIR = "{{config_root}}/infra/k3d" }
+run = '''
+k3d cluster get squadopt >/dev/null 2>&1 || k3d cluster create --config infra/k3d/cluster.yaml
+kubectl --context k3d-squadopt wait --for=create --timeout=180s crd/gateways.gateway.networking.k8s.io
+kubectl --context k3d-squadopt wait --for=condition=Established --timeout=60s crd/gateways.gateway.networking.k8s.io
+kubectl --context k3d-squadopt apply -f infra/k3d/gateway.yaml
+helm upgrade --install cnpg cloudnative-pg --repo https://cloudnative-pg.github.io/charts --version 0.30.0 \
+  --kube-context k3d-squadopt -n cnpg-system --create-namespace --wait --timeout 5m
+kubectl --context k3d-squadopt -n gateway-system wait --for=condition=Programmed --timeout=300s gateway/shared
+'''
+
+[tasks.cluster-down]
+description = "Delete the local k3d cluster and its registry"
+run = "k3d cluster delete squadopt"
 
 # ── Production database backups ──────────────────────────────────────────────
 

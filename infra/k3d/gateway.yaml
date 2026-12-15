@@ -1,0 +1,23 @@
+# The Gateway every app's HTTPRoute attaches to, as parentRef
+# {name: shared, namespace: gateway-system}.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gateway-system
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: shared
+  namespace: gateway-system
+spec:
+  gatewayClassName: traefik
+  listeners:
+    # Traefik binds a listener to the entrypoint with the same port: `web`
+    # listens on 8000 in the pod, behind service port 80 and host port 8080.
+    - name: web
+      protocol: HTTP
+      port: 8000
+      allowedRoutes:
+        namespaces:
+          from: All

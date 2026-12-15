@@ -1,0 +1,16 @@
+# Overrides k3s's bundled Traefik chart. Mounted into k3s's auto-deploy
+# manifests directory by cluster.yaml.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    providers:
+      kubernetesGateway:
+        enabled: true
+    # The shared Gateway is gateway.yaml, so the chart keeps only its
+    # `traefik` GatewayClass.
+    gateway:
+      enabled: false
