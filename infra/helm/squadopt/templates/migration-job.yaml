@@ -1,0 +1,42 @@
+# A plain Job rather than a Helm hook. A pre-install hook would run before the
+# release creates the CloudNativePG database, and `helm install --wait` would
+# never reach a post-install one: it waits for the backend pods, which wait for
+# the migrations.
+#
+# A Job can't be changed in place, so each revision gets its own and Helm deletes
+# the previous one. If that one is still migrating, the lock taken in
+# backend/alembic/env.py makes the new one wait for it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "squadopt.fullname" . }}-migrate-{{ .Release.Revision }}
+  labels:
+    {{- include "squadopt.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migration
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        {{- include "squadopt.labels" . | nindent 8 }}
+        app.kubernetes.io/component: migration
+    spec:
+      # Never keeps the failed pods, and so their logs.
+      restartPolicy: Never
+      initContainers:
+        # So that a database that is slow to start doesn't use up the retries.
+        - name: wait-for-database
+          image: {{ include "squadopt.backendImage" . }}
+          command: [python, scripts/wait_for_db.py]
+          env:
+            {{- include "squadopt.backendSecretEnv" . | nindent 12 }}
+          securityContext:
+            {{- include "squadopt.containerSecurityContext" . | nindent 12 }}
+      containers:
+        - name: migrate
+          image: {{ include "squadopt.backendImage" . }}
+          command: [alembic, upgrade, head]
+          env:
+            {{- include "squadopt.backendSecretEnv" . | nindent 12 }}
+          securityContext:
+            {{- include "squadopt.containerSecurityContext" . | nindent 12 }}

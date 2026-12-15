@@ -2,6 +2,7 @@ from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
+from sqlalchemy import text
 
 from alembic import context
 
@@ -15,9 +16,14 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # The app's Settings (.env) is the source of truth for the DB URL, not alembic.ini.
-config.set_main_option("sqlalchemy.url", get_configs().database_url)
+# configparser interpolates "%", which a URL-encoded password contains.
+config.set_main_option("sqlalchemy.url", get_configs().database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
+
+# Arbitrary, but must never change: it is what two versions of the app running
+# alembic at the same time have in common.
+MIGRATION_LOCK_ID = 7305210
 
 
 def run_migrations_offline() -> None:
@@ -61,6 +67,12 @@ def run_migrations_online() -> None:
         context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():
+            # Two upgrades in a row can leave two migration Jobs running. The
+            # second one waits here, before alembic reads the current revision,
+            # until the first one's transaction ends.
+            connection.execute(
+                text("SELECT pg_advisory_xact_lock(:id)"), {"id": MIGRATION_LOCK_ID}
+            )
             context.run_migrations()
 
 

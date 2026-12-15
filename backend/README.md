@@ -97,7 +97,8 @@ backend/
 ├── scripts/
 │   ├── bootstrap_manager.py  One-off CLI to promote the first manager account
 │   ├── create_test_db.py     Creates the test database (used by mise run test-api)
-│   └── import_json_data.py   One-off copy of the legacy JSON data files into the business tables
+│   ├── import_json_data.py   One-off copy of the legacy JSON data files into the business tables
+│   └── wait_for_db.py        Waits for the database or its migrations (used by the Helm chart)
 └── tests/
 ```
 
