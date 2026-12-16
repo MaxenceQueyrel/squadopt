@@ -1,0 +1,27 @@
+# Local cluster for testing the Helm chart and running Tilt.
+# Created by `mise run cluster-up`: see infra/README.md#local-kubernetes.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: squadopt
+servers: 1
+agents: 1
+# k3s's version also pins the bundled Traefik and Gateway API CRDs: bump them
+# together, and kubectl in mise.toml to the same minor.
+image: rancher/k3s:v1.37.3-k3s1
+ports:
+  - port: 8080:80
+    nodeFilters:
+      - loadbalancer
+registries:
+  # Tilt pushes to localhost:5005; pods pull from k3d-squadopt-registry:5000.
+  create:
+    name: k3d-squadopt-registry
+    host: "127.0.0.1"
+    hostPort: "5005"
+volumes:
+  # k3s applies every manifest in this directory at startup. Docker needs an
+  # absolute host path, which the cluster-up task sets in SQUADOPT_K3D_DIR.
+  - volume: ${SQUADOPT_K3D_DIR}/traefik-config.yaml:/var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+    nodeFilters:
+      - server:0

@@ -61,6 +61,10 @@ Each module has its own README:
 | [uv](https://docs.astral.sh/uv/) | 0.13 | Python workspace (backend + optimizer) |
 | [bun](https://bun.sh/) | 1 | Frontend package manager & dev server |
 | [lefthook](https://lefthook.dev/) | 2 | Git pre-commit hooks (ruff, ty, biome) |
+| [k3d](https://k3d.io/) | 5.9.0 | Local Kubernetes cluster |
+| [kubectl](https://kubernetes.io/docs/reference/kubectl/) | 1.37.4 | Kubernetes CLI |
+| [Helm](https://helm.sh/) | 4.3.3 | Installs the chart and the CloudNativePG operator |
+| [Tilt](https://tilt.dev/) | 0.38.0 | Dev loop on the local cluster |
 
 After cloning, install the tools:
 
@@ -152,6 +156,8 @@ mise run down-prod           Stop production containers
 mise run logs                Tail dev container logs
 mise run infra               Start only Postgres (for local backend/frontend dev)
 mise run down-infra          Stop the Postgres container
+mise run cluster-up          Create the local k3d cluster (see infra/README.md#local-kubernetes)
+mise run cluster-down        Delete the local k3d cluster and its registry
 
 mise run sync                Sync the whole Python workspace from the lockfile (all groups)
 mise run install-backend     Install backend + optimizer dependencies (uv sync)
