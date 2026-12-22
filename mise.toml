@@ -194,6 +194,17 @@ description = "Type-check the backend with ty"
 dir = "{{config_root}}/backend"
 run = "uv run ty check"
 
+# Each values file renders different templates: values-dev.yaml adds the
+# CloudNativePG Cluster, the Ingress variant replaces the HTTPRoute.
+[tasks.lint-chart]
+description = "Lint the Helm chart and render it with its default, dev and Ingress values"
+run = '''
+helm lint --strict infra/helm/squadopt
+helm template squadopt infra/helm/squadopt > /dev/null
+helm template squadopt infra/helm/squadopt -f infra/helm/squadopt/values-dev.yaml > /dev/null
+helm template squadopt infra/helm/squadopt --set httpRoute.enabled=false --set ingress.enabled=true > /dev/null
+'''
+
 [tasks.lint-frontend]
 description = "Lint frontend with biome"
 dir = "{{config_root}}/frontend"

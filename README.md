@@ -390,6 +390,7 @@ mise run format-backend      Format optimizer + backend with ruff
 mise run typecheck-optimizer Type-check the optimizer with ty
 mise run typecheck-backend   Type-check the backend with ty
 mise run lint-frontend       Lint frontend with biome
+mise run lint-chart          Lint the Helm chart and render it with its default, dev and Ingress values
 mise run format-frontend     Format frontend with biome
 
 mise tasks                   List tasks with their descriptions
@@ -431,7 +432,12 @@ Every pull request (and every push to `main`/`dev`) runs [.github/workflows/ci.y
 | `lint-frontend` | `mise run lint-frontend` (biome) |
 | `format-frontend` | `biome format` check (no `--write`) over the frontend source |
 | `build-frontend` | `bun run build` (`tsc -b && vite build`) |
+| `build-images` | Builds the `production` targets of both images for `linux/amd64`, without pushing them |
+| `lint-chart` | `mise run lint-chart` (`helm lint` and `helm template`) |
+| `install-chart` | Creates the k3d cluster with `mise run cluster-up`, imports the images from `build-images`, installs the chart with CloudNativePG, then checks that `/ready` answers and `/` serves the frontend through the Gateway on `localhost:8080` |
 | `e2e` | `mise run test-e2e` (Playwright), which provisions its own Postgres — only on pushes to `main` or a manual [workflow dispatch](../../actions/workflows/ci.yml), since it spins up the full stack |
+
+`build-images`, `lint-chart` and `install-chart` run only on pull requests, and only when they change `backend/`, `frontend/`, `optimizer/`, `infra/`, `pyproject.toml`, `uv.lock`, `mise.toml` or the workflow itself: a docs-only change skips them. `install-chart` starts once `build-images` has built both images.
 
 Pull requests also get a `license/cla` check from the [CLA Assistant](https://cla-assistant.io) GitHub App, which checks that every commit author has signed the [Contributor License Agreement](CLA.md) (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 

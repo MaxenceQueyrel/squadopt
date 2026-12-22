@@ -128,6 +128,120 @@ jobs:
       - working-directory: frontend
         run: bun run build
 
+  # Gates the image and chart jobs below: they run only on pull requests that
+  # touch what the images, the chart or the local cluster are built from.
+  changes:
+    name: Detect deploy changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      deploy: ${{ steps.filter.outputs.deploy }}
+    steps:
+      - id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            deploy:
+              - backend/**
+              - frontend/**
+              - optimizer/**
+              - infra/**
+              - pyproject.toml
+              - uv.lock
+              - mise.toml
+              - .github/workflows/ci.yml
+
+  build-images:
+    name: Build ${{ matrix.image }} image
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - image: backend
+            context: .
+            dockerfile: backend/Dockerfile
+          - image: frontend
+            context: frontend
+            dockerfile: frontend/Dockerfile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          target: production
+          platforms: linux/amd64
+          tags: squadopt-${{ matrix.image }}:ci
+          outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.image }}.tar
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+      # For install-chart, which imports it into its cluster.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-${{ matrix.image }}
+          path: ${{ runner.temp }}/${{ matrix.image }}.tar
+          retention-days: 1
+
+  lint-chart:
+    name: Lint Helm chart
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: mise run lint-chart
+
+  # Installs the chart on the same cluster as `mise run cluster-up` locally, and
+  # checks the app through the Gateway, as a browser would reach it.
+  install-chart:
+    name: Install chart on k3d
+    needs: build-images
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: image-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/images
+      - run: mise run cluster-up
+      - run: k3d image import --cluster squadopt ${{ runner.temp }}/images/*.tar
+      - name: Install the chart
+        run: |
+          kubectl create namespace squadopt
+          kubectl -n squadopt create secret generic squadopt-jwt \
+            --from-literal=JWT_SECRET="$(openssl rand -hex 32)"
+          helm install squadopt infra/helm/squadopt -n squadopt --wait --timeout 5m \
+            --set postgresql.enabled=true \
+            --set 'httpRoute.parentRefs[0].name=shared' \
+            --set 'httpRoute.parentRefs[0].namespace=gateway-system' \
+            --set backend.image.repository=squadopt-backend \
+            --set backend.image.tag=ci \
+            --set frontend.image.repository=squadopt-frontend \
+            --set frontend.image.tag=ci
+      # Retries while Traefik picks up the new HTTPRoute.
+      - name: Check the app through the Gateway
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 3 \
+            http://localhost:8080/ready
+          curl --fail --silent --show-error http://localhost:8080/ | grep '<div id="root">'
+      - name: Show the release's state
+        if: failure()
+        run: |
+          kubectl -n squadopt get all,clusters.postgresql.cnpg.io,httproutes
+          kubectl -n squadopt describe pods
+          kubectl -n squadopt logs -l app.kubernetes.io/component=migration --all-containers --tail=100
+          kubectl -n squadopt logs deploy/squadopt-backend --all-containers --tail=100
+          kubectl -n squadopt get events --sort-by=.lastTimestamp
+
   # Spins up the full stack (Postgres + backend + frontend dev server), so it
   # only runs on pushes to main rather than on every PR/push — trigger a run
   # manually (workflow_dispatch) to validate e2e behaviour before merging.
