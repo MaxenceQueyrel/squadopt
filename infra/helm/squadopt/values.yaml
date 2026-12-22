@@ -4,6 +4,11 @@ backend:
     repository: ghcr.io/maxencequeyrel/squadopt-backend
     # Defaults to the chart's appVersion.
     tag: ""
+  # Replaces the image's entrypoint and command, as values-dev.yaml does.
+  command: []
+  # Added to every container of the backend image: the server, its init
+  # container and the migration Job.
+  extraEnv: []
   resources: {}
   # uvicorn workers per pod. Prefer raising replicaCount.
   webConcurrency: 1
@@ -21,7 +26,18 @@ frontend:
     repository: ghcr.io/maxencequeyrel/squadopt-frontend
     # Defaults to the chart's appVersion.
     tag: ""
+  # Where the image serves: nginx in the published image, Vite in the dev one
+  # (values-dev.yaml).
+  containerPort: 8080
   resources: {}
+
+# Applied to every container. No runAsUser: both published images set a numeric
+# non-root USER.
+containerSecurityContext:
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
 
 jwt:
   # Secret with a JWT_SECRET key. The chart doesn't create it.

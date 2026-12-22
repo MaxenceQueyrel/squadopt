@@ -26,7 +26,7 @@ Maintainers: the check comes from the CLA Assistant GitHub App, set up once at [
 The [README](README.md) has everything you need:
 
 - [Prerequisites](README.md#prerequisites): Docker, uv, bun and lefthook.
-- [Quickstart with Docker](README.md#quickstart-with-docker-recommended) or [without Docker](README.md#quickstart-without-docker).
+- [Running SquadOpt](README.md#running-squadopt): locally with uv and bun, with Docker Compose, on Kubernetes with k3d, or with Tilt.
 - [All mise tasks](README.md#all-mise-tasks) for running, testing, linting and formatting each package.
 - [Configuration](README.md#configuration) for the environment variables.
 

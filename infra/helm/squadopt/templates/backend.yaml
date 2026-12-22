@@ -23,17 +23,21 @@ spec:
           image: {{ include "squadopt.backendImage" . }}
           command: [python, scripts/wait_for_db.py, --migrated]
           env:
-            {{- include "squadopt.backendSecretEnv" . | nindent 12 }}
+            {{- include "squadopt.backendEnv" . | nindent 12 }}
           securityContext:
             {{- include "squadopt.containerSecurityContext" . | nindent 12 }}
       containers:
         - name: backend
           image: {{ include "squadopt.backendImage" . }}
+          {{- with .Values.backend.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - name: http
               containerPort: 8000
           env:
-            {{- include "squadopt.backendSecretEnv" . | nindent 12 }}
+            {{- include "squadopt.backendEnv" . | nindent 12 }}
             - name: RUN_MIGRATIONS
               value: "false"
             - name: WEB_CONCURRENCY

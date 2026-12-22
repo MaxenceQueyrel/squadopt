@@ -34,21 +34,15 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{ include "squadopt.fullname" . }}-postgresql
 {{- end -}}
 
-{{/*
-No runAsUser: both images set a numeric non-root USER.
-*/}}
 {{- define "squadopt.containerSecurityContext" -}}
-runAsNonRoot: true
-allowPrivilegeEscalation: false
-capabilities:
-  drop: [ALL]
+{{ toYaml .Values.containerSecurityContext }}
 {{- end -}}
 
 {{/*
 The settings every container of the backend image needs to load, whether it
 serves the API or migrates the database.
 */}}
-{{- define "squadopt.backendSecretEnv" -}}
+{{- define "squadopt.backendEnv" -}}
 - name: JWT_SECRET
   valueFrom:
     secretKeyRef:
@@ -73,5 +67,8 @@ needs no URL encoding. */}}
     secretKeyRef:
       name: {{ .Values.database.existingSecret }}
       key: DATABASE_URL
+{{- end }}
+{{- with .Values.backend.extraEnv }}
+{{ toYaml . }}
 {{- end }}
 {{- end -}}

@@ -1,6 +1,6 @@
 # Infra
 
-Docker Compose configurations for local development and production deployment, a Helm chart for Kubernetes, and a local k3d cluster to test it on.
+How SquadOpt is packaged and deployed: the container images, the Docker Compose stacks, the Helm chart, the local k3d cluster and the Tilt dev loop. The commands that run each setup are in the root README, under [Running SquadOpt](../README.md#running-squadopt).
 
 ---
 
@@ -10,133 +10,74 @@ Docker Compose configurations for local development and production deployment, a
 infra/
 ├── docker-compose.dev.yml   Hot-reload development stack
 ├── docker-compose.yml       Production stack
+├── docker-compose.e2e.yml   Throwaway Postgres for the e2e suite
 ├── .env.prod.example        Production secrets template (copy to .env.prod, git-ignored)
-├── helm/squadopt/           Helm chart (see Install on Kubernetes)
-├── k3d/                     Local Kubernetes cluster (see Local Kubernetes)
+├── helm/squadopt/           Helm chart, with values-dev.yaml for Tilt
+├── k3d/                     Local Kubernetes cluster
 └── terraform/               IaC modules & environments (future)
 ```
 
-The production nginx config, which serves the frontend and proxies `/api/` to the backend, is [frontend/nginx.conf.template](../frontend/nginx.conf.template), built into the frontend image. The container renders it at startup with the backend's address from `BACKEND_URL`.
+The [Tiltfile](../Tiltfile) sits at the repo root, and the Dockerfiles next to the code they build: [backend/Dockerfile](../backend/Dockerfile) and [frontend/Dockerfile](../frontend/Dockerfile).
 
 ---
 
-## Prerequisites
+## Images
 
-| Tool | Minimum version |
-|------|----------------|
-| [Docker](https://docs.docker.com/get-docker/) | 24 |
-| [Docker Compose](https://docs.docker.com/compose/) | 2.20 (bundled with Docker Desktop) |
+Each Dockerfile has two targets:
 
----
+| Target | Backend | Frontend |
+|--------|---------|----------|
+| `dev` | Runs `uvicorn --reload` through `uv run`, as root | Runs Vite's dev server on port 3000, as root |
+| `production` | Installs from `uv.lock` without the dev dependencies, runs uvicorn as UID 10001. Its entrypoint migrates the database first (see [Migrations](#migrations)) | Builds the static app and serves it with nginx on port 8080, as UID 101 |
 
-## Development stack
+The backend's build context is the repo root, since it needs both `optimizer/` and `backend/`. Its ignore file is [backend/Dockerfile.dockerignore](../backend/Dockerfile.dockerignore).
 
-Mounts source directories as volumes so that code changes reload without rebuilding images.
+The production nginx config, which serves the frontend and proxies `/api/` to the backend, is [frontend/nginx.conf.template](../frontend/nginx.conf.template). The container renders it at startup with the backend's address from `BACKEND_URL`.
 
-```bash
-# Start (from repo root)
-mise run dev
-# equivalent to: docker compose -f infra/docker-compose.dev.yml up
+### Published images
 
-# Stop
-mise run down
-# equivalent to: docker compose -f infra/docker-compose.dev.yml down
-
-# Tail logs
-mise run logs
-```
-
-| Service | URL |
-|---------|-----|
-| Frontend | <http://localhost:3000> |
-| Backend | <http://localhost:8000> |
-| API docs | <http://localhost:8000/docs> |
-| Postgres | `localhost:5432` (auth and business data — see [backend/README.md](../backend/README.md#database)) |
-
-### How it works
-
-- **Frontend** container runs `bun run dev --host` and mounts `frontend/` — Vite HMR streams changes to the browser instantly.
-- **Backend** container runs uvicorn with `--reload` and mounts both `optimizer/` and `backend/` — Python code changes restart the server automatically. It waits on **postgres**'s healthcheck before starting.
-- **postgres** container persists to the `postgres_data` named volume and is scoped to auth data (users/roles/permissions/refresh tokens) — People/Projects/Teams/Roles/Skills/Assignments still live on the JSON flat-file store.
-
----
-
-## Production stack
-
-Builds optimised images and serves the frontend through nginx. It runs as its own compose project (`squadopt`), so its containers and volumes never mix with the dev stack's.
-
-Create the secrets file first (git-ignored) and replace every value in it:
-
-```bash
-cp infra/.env.prod.example infra/.env.prod
-```
-
-```bash
-# Build images only
-mise run build
-# equivalent to: docker compose -f infra/docker-compose.yml build
-
-# Build and start
-mise run prod
-# equivalent to: docker compose -f infra/docker-compose.yml up --build
-
-# Stop
-mise run down-prod
-# equivalent to: docker compose -f infra/docker-compose.yml down
-```
-
-| Service | URL |
-|---------|-----|
-| Frontend (served by nginx) | <http://localhost:80> |
-| Backend | <http://localhost:8000> |
-
-### Prebuilt images
-
-Each release publishes both images to GitHub Container Registry for `linux/amd64` and `linux/arm64`:
+Each release publishes both `production` images to GitHub Container Registry for `linux/amd64` and `linux/arm64`:
 
 - `ghcr.io/maxencequeyrel/squadopt-backend`
 - `ghcr.io/maxencequeyrel/squadopt-frontend`
 
-They're tagged `X.Y.Z`, `X.Y` and `latest` (pre-releases such as `1.1.0-rc.1` get only their full version). The compose file names these images next to its `build:` sections, with the tag taken from `SQUADOPT_VERSION` (default `latest`). To run a release without building, pull the images instead:
-
-```bash
-SQUADOPT_VERSION=1.0.0 docker compose -f infra/docker-compose.yml pull
-SQUADOPT_VERSION=1.0.0 docker compose -f infra/docker-compose.yml up -d
-```
-
-A host only needs `docker-compose.yml` and `.env.prod` in an `infra/` directory, not the whole repository. Set `SQUADOPT_VERSION` in your shell or in a `.env` file next to the compose file (Compose reads that one for variable substitution; `.env.prod` only reaches the containers). Pin an exact version in production so a later `pull` doesn't upgrade it unexpectedly, and read the release notes before raising it: the backend migrates the database at startup (see [Migrations](#migrations)).
-
-`mise run prod` and `mise run build` still build from the checkout, and tag the result with the same image name, so a local build replaces the pulled image of that tag until the next `pull`.
-
-### How it works
-
-- **postgres** has no published port, persists to the `postgres_data` volume and is reachable only by the backend. Its healthcheck gates the backend's start.
-- **backend** runs `alembic upgrade head` once in its entrypoint (unless `RUN_MIGRATIONS=false`, see [Migrations](#migrations)), then starts uvicorn with `WEB_CONCURRENCY` workers (2 here). It refuses to start while `JWT_SECRET` is the default `change-me`.
-- **frontend** is nginx serving the built app and proxying `/api/` to the backend. It listens on 8080 inside the container, published on host port 80.
-- Both images run as non-root users (backend UID 10001, frontend nginx UID 101) and install their dependencies from the lockfiles (`uv.lock`, `frontend/bun.lock`).
-- `mise run backup-db` / `mise run restore-db …` dump and restore the database — see [backend/README.md](../backend/README.md#backups).
-
-### Migrations
-
-The backend image's entrypoint (`backend/scripts/docker-entrypoint.sh`) runs `alembic upgrade head` before starting the server when `RUN_MIGRATIONS` is `true`, which is the default. With a single backend container, as in this stack, leave it unset: the database is migrated on every start, before uvicorn forks its workers.
-
-With more than one backend replica (`docker compose up --scale backend=2`), every replica would migrate at startup and race on the schema. Set `RUN_MIGRATIONS=false` on the replicas and run the migration once, as its own step, before starting or upgrading them:
-
-```bash
-docker compose -f infra/docker-compose.yml run --rm -e RUN_MIGRATIONS=false backend alembic upgrade head
-```
-
-Any value other than `true` skips the migration. The Helm chart does all this itself (see [Upgrade and roll back](#upgrade-and-roll-back)).
-
-### Volumes
-
-- `postgres_data` holds the Postgres database.
+They're tagged `X.Y.Z`, `X.Y` and `latest`. Pre-releases such as `1.1.0-rc.1` get only their full version. The production compose file and the Helm chart both name these images. See [Releasing](../README.md#releasing) for how a release is cut.
 
 ---
 
-## Install on Kubernetes
+## Docker Compose
 
-The Helm chart in [helm/squadopt/](helm/squadopt/) runs the same two images as the production stack. Its options are documented in [values.yaml](helm/squadopt/values.yaml). To try it on your machine, see [Local Kubernetes](#local-kubernetes).
+### Development stack
+
+[docker-compose.dev.yml](docker-compose.dev.yml) builds the `dev` targets and mounts the source directories, so code changes reload without rebuilding images.
+
+- **frontend** runs `bun run dev --host` and mounts `frontend/`. Vite HMR streams changes to the browser.
+- **backend** runs uvicorn with `--reload` and mounts both `optimizer/` and `backend/`. It waits on **postgres**'s healthcheck before starting, and doesn't migrate the database itself.
+- **postgres** persists to the `postgres_data` named volume and holds all the data (see [backend/README.md](../backend/README.md#database)). It's published on `localhost:5432`, which the backend tests use too.
+
+### Production stack
+
+[docker-compose.yml](docker-compose.yml) builds the `production` targets, or pulls the [published images](#published-images) of the tag in `SQUADOPT_VERSION` (default `latest`). It runs as its own compose project (`squadopt`), so its containers and volumes never mix with the dev stack's.
+
+- **postgres** has no published port, persists to the `postgres_data` volume and is reachable only by the backend. Its healthcheck gates the backend's start.
+- **backend** runs `alembic upgrade head` once in its entrypoint (see [Migrations](#migrations)), then starts uvicorn with `WEB_CONCURRENCY` workers (2 here). It refuses to start while `JWT_SECRET` is the default `change-me`.
+- **frontend** is nginx serving the built app and proxying `/api/` to the backend. It listens on 8080 inside the container, published on host port 80.
+
+Secrets (`POSTGRES_PASSWORD`, `DATABASE_URL`, `JWT_SECRET`) come from `infra/.env.prod`, the other settings from the compose file. Compose reads `SQUADOPT_VERSION` from the shell or from `infra/.env`, never from `.env.prod`, which only reaches the containers.
+
+A host only needs `docker-compose.yml` and `.env.prod` in an `infra/` directory, not the whole repository. A local build tags its result with the same image name as the published one, so it replaces the pulled image of that tag until the next `pull`.
+
+### Migrations
+
+The backend image's entrypoint ([backend/scripts/docker-entrypoint.sh](../backend/scripts/docker-entrypoint.sh)) runs `alembic upgrade head` before starting the server when `RUN_MIGRATIONS` is `true`, the default. With a single backend container, as in this stack, the database is migrated on every start, before uvicorn forks its workers.
+
+With several backend replicas, every replica would migrate at startup and race on the schema. They need `RUN_MIGRATIONS=false`, and the migration then runs once as its own step. Any value other than `true` skips it. The Helm chart does this itself (see [Migrations and upgrades](#migrations-and-upgrades)).
+
+---
+
+## Helm chart
+
+The chart in [helm/squadopt/](helm/squadopt/) runs the same two images as the production stack. Its options are documented in [values.yaml](helm/squadopt/values.yaml).
 
 ### What the cluster needs
 
@@ -145,106 +86,46 @@ The Helm chart in [helm/squadopt/](helm/squadopt/) runs the same two images as t
   - a [Gateway API](https://gateway-api.sigs.k8s.io/) controller and an existing `Gateway` (the default). The chart attaches an `HTTPRoute` to it and never creates a `Gateway`.
   - an Ingress controller.
 - A database, either of:
-  - a Postgres you already have (the default);
-  - the [CloudNativePG](https://cloudnative-pg.io/) operator, which runs Postgres in the cluster for you.
+  - a Postgres you already have (the default), whose URL is in a secret;
+  - the [CloudNativePG](https://cloudnative-pg.io/) operator, which runs Postgres in the cluster for you (`postgresql.enabled`).
+- A secret with the `JWT_SECRET`. The chart never creates secrets.
 
-### Create the secrets
+### What it creates
 
-```bash
-kubectl create namespace squadopt
+| Object | Role |
+|--------|------|
+| backend `Deployment` and `Service` | uvicorn on port 8000. An init container holds each pod until the database is migrated |
+| frontend `Deployment` and `Service` | nginx on port 8080, behind service port 80 |
+| migration `Job` | Runs `alembic upgrade head`, once per install or upgrade |
+| `HTTPRoute`, or `Ingress` | Sends `/api`, `/health` and `/ready` to the backend, everything else to the frontend |
+| CloudNativePG `Cluster` | Only with `postgresql.enabled`. Its generated credentials replace the database secret |
 
-# Signs access and refresh tokens
-kubectl -n squadopt create secret generic squadopt-jwt \
-  --from-literal=JWT_SECRET="$(openssl rand -hex 32)"
+Every container runs as non-root with no capabilities (`containerSecurityContext`). The `HTTPRoute` allows 300 s per `/api` request, so long solves aren't cut off (see [Solver time limits](#solver-time-limits)). `Ingress` has no standard timeout setting, so its controller's own read timeout must be raised: ingress-nginx's 60 s default cuts off long solves.
 
-# Only with your own Postgres. URL-encode special characters in the password.
-kubectl -n squadopt create secret generic squadopt-database \
-  --from-literal=DATABASE_URL='postgresql+psycopg://user:password@host:5432/squadopt'
-```
+### Migrations and upgrades
 
-To use other names, set `jwt.existingSecret` and `database.existingSecret`.
+The migration Job is a plain Job, not a Helm hook. A pre-install hook would run before the release creates the CloudNativePG database, and `helm install --wait` would never reach a post-install one, since it waits for the backend pods, which wait for the migrations.
 
-### Install
+On each upgrade, the new backend pods wait for the new Job while the old ones keep serving, so for a short time the old version runs on the new schema. If the migration fails, the old pods stay in place. Migrations never run at the same time: a second Job waits for the first one's lock on the database ([backend/alembic/env.py](../backend/alembic/env.py)).
 
-Write your settings to a `my-values.yaml`:
+`helm rollback` brings back the previous images but doesn't undo migrations. The older version then runs on the newer schema, and its migration Job fails with `Can't locate revision`, which is harmless.
 
-```yaml
-httpRoute:
-  parentRefs:
-    - name: my-gateway
-      namespace: gateway-system
-  hostnames: [squadopt.example.com]
+`helm uninstall` keeps the CloudNativePG `Cluster`, and so the data: installing again under the same name picks it up.
 
-# Omit to use the database in the squadopt-database secret
-postgresql:
-  enabled: true
-```
+### Dev values
 
-Then install a release. Each one publishes the chart with the same version as the images:
+[values-dev.yaml](helm/squadopt/values-dev.yaml) is what Tilt installs: the `dev` images, with Postgres from CloudNativePG and the shared Gateway of the local cluster. The dev images need a few chart settings that the published ones don't:
 
-```bash
-helm install squadopt oci://ghcr.io/maxencequeyrel/charts/squadopt --version X.Y.Z \
-  -n squadopt -f my-values.yaml --wait
-```
-
-Or install from a checkout. The chart's own version there is `0.0.0-dev`, which has no images, so choose a published tag:
-
-```bash
-helm install squadopt infra/helm/squadopt -n squadopt -f my-values.yaml --wait \
-  --set backend.image.tag=X.Y.Z --set frontend.image.tag=X.Y.Z
-```
-
-The backend pods stay in `Init` until the database is up and migrated. If they don't get past it, read the migration's logs: `kubectl -n squadopt logs -l app.kubernetes.io/component=migration --all-containers`.
-
-### Use an Ingress instead
-
-```yaml
-httpRoute:
-  enabled: false
-ingress:
-  enabled: true
-  className: nginx
-  host: squadopt.example.com
-  annotations:
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
-```
-
-`Ingress` has no standard timeout setting, so raise your controller's own, as the annotation above does for ingress-nginx. Its 60 s default cuts off long solves. The `HTTPRoute` already allows 300 s (see [Solver time limits](#solver-time-limits)).
-
-### Upgrade and roll back
-
-```bash
-helm upgrade squadopt oci://ghcr.io/maxencequeyrel/charts/squadopt --version X.Y.Z \
-  -n squadopt -f my-values.yaml --wait
-```
-
-Every install and upgrade creates a Job that runs `alembic upgrade head`. The new backend pods wait for it before they start, while the old ones keep serving, so for a short time the old version runs on the new schema. If the migration fails, the old pods stay in place. Migrations never run at the same time: a second Job waits for the first one's lock on the database.
-
-`helm rollback` brings back the previous images but doesn't undo migrations. The older version then runs on the newer schema, and its migration Job fails with `Can't locate revision`, which you can ignore. Back up the database before upgrading if you may need to return to the old schema.
-
-### Uninstall
-
-`helm uninstall squadopt -n squadopt` keeps the CloudNativePG database, and installing again under the same name picks it up. To delete the database **and its data**:
-
-```bash
-kubectl -n squadopt delete clusters.postgresql.cnpg.io squadopt-postgresql
-```
+- `containerSecurityContext.runAsNonRoot: false`, because they run as root;
+- `backend.extraEnv` puts the image's venv on `PATH`, because the chart calls `python` and `alembic` directly where the dev image would use `uv run`. It also sets `DEBUG=true`;
+- `backend.command` adds `--reload-dir` for both `backend/src` and `optimizer/src`, because by default uvicorn only watches its working directory;
+- `frontend.containerPort: 3000` for Vite.
 
 ---
 
 ## Local Kubernetes
 
-A [k3d](https://k3d.io/) cluster, for trying the Helm chart and running Tilt on your machine. It needs only Docker and [mise](https://mise.jdx.dev/), which installs the pinned `k3d`, `kubectl`, `helm` and `tilt`:
-
-```bash
-mise install
-mise run cluster-up     # create the cluster, or finish setting it up; safe to run again
-mise run cluster-down   # delete the cluster and its registry
-```
-
-`cluster-up` returns once the Gateway is programmed and the CloudNativePG operator is running. The first run takes a minute or two, mostly to pull images. It switches `kubectl` to the `k3d-squadopt` context.
-
-### What's in it
+A [k3d](https://k3d.io/) cluster named `squadopt`, defined in [k3d/](k3d/), for trying the Helm chart and running Tilt on your machine. `mise run cluster-up` creates it, or finishes setting it up, and switches `kubectl` to the `k3d-squadopt` context.
 
 | | |
 |---|---|
@@ -252,28 +133,40 @@ mise run cluster-down   # delete the cluster and its registry
 | Gateway API | k3s's built-in Traefik with its Gateway API provider on ([k3d/traefik-config.yaml](k3d/traefik-config.yaml)), and the standard Gateway API CRDs that k3s ships |
 | Shared Gateway | `shared` in namespace `gateway-system` ([k3d/gateway.yaml](k3d/gateway.yaml)). It accepts HTTP routes from every namespace and answers on <http://localhost:8080> |
 | Database | The [CloudNativePG](https://cloudnative-pg.io/) operator, in namespace `cnpg-system` |
-| Registry | `k3d-squadopt-registry`. Push to `localhost:5005`, and pull from inside the cluster as `k3d-squadopt-registry:5000` |
+| Registry | `k3d-squadopt-registry`. Images are pushed to `localhost:5005` and pulled from inside the cluster as `k3d-squadopt-registry:5000` |
 
-To expose an app, attach its `HTTPRoute` to the shared Gateway. For the chart:
-
-```yaml
-httpRoute:
-  parentRefs:
-    - name: shared
-      namespace: gateway-system
-```
-
-Ports 8080 and 5005 must be free on the host.
+An app is exposed by attaching its `HTTPRoute` to the shared Gateway, which for the chart is `httpRoute.parentRefs: [{name: shared, namespace: gateway-system}]`. Ports 8080 and 5005 must be free on the host.
 
 ### Versions
 
-The k3s image tag also sets the Traefik and Gateway API CRD versions, because k3s bundles them. That's why the CRDs aren't installed separately: a second copy would conflict with the one k3s manages. When you bump the image, keep `kubectl` in [mise.toml](../mise.toml) on the same minor version. The CloudNativePG chart version is pinned in the `cluster-up` task.
+The k3s image tag also sets the Traefik and Gateway API CRD versions, because k3s bundles them. That's why the CRDs aren't installed separately: a second copy would conflict with the one k3s manages. When the image is bumped, `kubectl` in [mise.toml](../mise.toml) must stay on the same minor version. The CloudNativePG chart version is pinned in the `cluster-up` task.
+
+---
+
+## Tilt dev loop
+
+The [Tiltfile](../Tiltfile) runs the app on the local cluster with hot reload. It refuses to start unless `kubectl`'s context is `k3d-squadopt`. It:
+
+- builds the `dev` targets of both Dockerfiles and pushes them to the cluster's registry, which Tilt finds on its own;
+- deploys the Helm chart with [values-dev.yaml](helm/squadopt/values-dev.yaml) as release `squadopt` in namespace `squadopt`. It also creates the JWT secret, and the namespace if needed;
+- serves the app at <http://localhost:8080> through the shared Gateway.
+
+| Edit | What happens |
+|------|--------------|
+| `backend/src`, `optimizer/src` | Copied into the backend container; uvicorn reloads |
+| `frontend/src` | Copied into the frontend container; Vite hot-reloads the browser |
+| `backend/alembic` | Copied into the backend container, to be applied with the `migrate` button |
+| Anything else the images are built from, such as `pyproject.toml`, `uv.lock`, `package.json` or `bun.lock` | The image is rebuilt and the pods replaced |
+
+The Tilt UI groups the resources into backend, frontend and db. In db, `migrations` is the chart's Job and `migrate` is a button that runs `alembic upgrade head` in the backend pod. The Job runs on `tilt up` only: it uses the backend image but has no running container to copy edits into, so following edits would rebuild the image on every save.
+
+`tilt down` deletes everything Tilt created, the database included, but keeps the namespace. A release installed by hand as `squadopt` in namespace `squadopt` creates the same objects as Tilt, so the two can't run at once.
 
 ---
 
 ## Environment variables
 
-Local development reads the `.env` file at the repo root (copy `.env.example`). The production stack reads its secrets — `POSTGRES_PASSWORD`, `DATABASE_URL`, `JWT_SECRET` — from `infra/.env.prod` (copy `infra/.env.prod.example`); the other values are set in `docker-compose.yml`.
+Local development reads the `.env` file at the repo root (copy `.env.example`). The production stack reads its secrets from `infra/.env.prod` (copy `infra/.env.prod.example`); the other values are set in `docker-compose.yml`.
 
 | Variable | Dev default | Prod default | Description |
 |----------|------------|-------------|-------------|
@@ -285,7 +178,8 @@ Local development reads the `.env` file at the repo root (copy `.env.example`). 
 | `JWT_SECRET` | `change-me` | _(required, `infra/.env.prod`)_ | Token signing secret; the default is refused unless `DEBUG=true` |
 | `POSTGRES_PASSWORD` | `team_manager` | _(required, `infra/.env.prod`)_ | Password of the `team_manager` Postgres role |
 | `VITE_API_URL` | `http://localhost:8000` | _(baked into image at build time)_ | Backend URL used by the browser |
-| `SQUADOPT_VERSION` | _(unused)_ | `latest` | Tag of the published images the production stack pulls (see [Prebuilt images](#prebuilt-images)). Read by Compose from the shell or `infra/.env`, not from `.env.prod` |
+| `RUN_MIGRATIONS` | _(unused)_ | `true` | Whether the production backend image migrates the database at startup (see [Migrations](#migrations)) |
+| `SQUADOPT_VERSION` | _(unused)_ | `latest` | Tag of the published images the production stack pulls. Read by Compose from the shell or `infra/.env`, not from `.env.prod` |
 
 In the dev stack, Postgres itself (`POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB`) is configured directly in `docker-compose.dev.yml`, not via the repo-root `.env`.
 

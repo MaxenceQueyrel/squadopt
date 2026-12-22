@@ -1,0 +1,50 @@
+# What the Tiltfile at the repo root deploys on the local k3d cluster: the `dev`
+# stages of the Dockerfiles, with hot reload, and Postgres in the release. Tilt
+# builds the images and puts its own references in place of these.
+backend:
+  replicaCount: 1
+  image:
+    repository: squadopt-backend
+    tag: dev
+  # By default --reload watches only the working directory, /app/backend, so
+  # edits to the optimizer wouldn't reload the server.
+  command:
+    - uvicorn
+    - api.main:app
+    - --reload
+    - --reload-dir
+    - /app/backend/src
+    - --reload-dir
+    - /app/optimizer/src
+    - --host
+    - 0.0.0.0
+    - --port
+    - "8000"
+  extraEnv:
+    # The dev image runs its tools through `uv run` and doesn't put its venv on
+    # PATH, but the chart calls python, alembic and uvicorn directly.
+    - name: PATH
+      value: /app/.venv/bin:/usr/local/bin:/usr/bin:/bin
+    - name: DEBUG
+      value: "true"
+
+frontend:
+  replicaCount: 1
+  image:
+    repository: squadopt-frontend
+    tag: dev
+  containerPort: 3000
+
+# The dev images run as root.
+containerSecurityContext:
+  runAsNonRoot: false
+
+postgresql:
+  enabled: true
+  storage:
+    size: 1Gi
+
+httpRoute:
+  parentRefs:
+    - name: shared
+      namespace: gateway-system

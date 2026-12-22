@@ -29,7 +29,7 @@ spec:
           image: {{ include "squadopt.backendImage" . }}
           command: [python, scripts/wait_for_db.py]
           env:
-            {{- include "squadopt.backendSecretEnv" . | nindent 12 }}
+            {{- include "squadopt.backendEnv" . | nindent 12 }}
           securityContext:
             {{- include "squadopt.containerSecurityContext" . | nindent 12 }}
       containers:
@@ -37,6 +37,6 @@ spec:
           image: {{ include "squadopt.backendImage" . }}
           command: [alembic, upgrade, head]
           env:
-            {{- include "squadopt.backendSecretEnv" . | nindent 12 }}
+            {{- include "squadopt.backendEnv" . | nindent 12 }}
           securityContext:
             {{- include "squadopt.containerSecurityContext" . | nindent 12 }}

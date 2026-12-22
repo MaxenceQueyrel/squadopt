@@ -28,10 +28,12 @@ squadopt/
 │   ├── docker-compose.yml       production
 │   ├── docker-compose.e2e.yml   throwaway Postgres for the e2e suite
 │   ├── helm/squadopt/           Helm chart for Kubernetes
+│   ├── k3d/                     local Kubernetes cluster
 │   └── terraform/               placeholder
 ├── scripts/
 │   └── test-e2e.sh    runs Playwright against an isolated stack
 ├── .github/workflows/ci.yml   CI pipeline
+├── Tiltfile           dev loop on the local Kubernetes cluster
 ├── lefthook.yml       git pre-commit hooks
 ├── pyproject.toml     uv workspace root (backend + optimizer)
 └── mise.toml          toolchain versions and developer tasks
@@ -50,7 +52,7 @@ Each module has its own README:
 
 | Tool | Purpose |
 |------|---------|
-| [Docker](https://docs.docker.com/get-docker/) + [Compose](https://docs.docker.com/compose/) (Docker 24+) | Full stack, Postgres, e2e tests |
+| [Docker](https://docs.docker.com/get-docker/) + [Compose](https://docs.docker.com/compose/) (Docker 24+) | Postgres, the Compose stacks, the k3d cluster, e2e tests |
 | [mise](https://mise.jdx.dev/getting-started.html) | Installs the rest of the toolchain and runs the developer tasks |
 
 [mise.toml](mise.toml) pins the other tools, which `mise install` installs:
@@ -76,39 +78,22 @@ mise install
 
 ---
 
-## Quickstart with Docker (recommended)
+## Running SquadOpt
 
-```bash
-# 1. Clone
-git clone <repo-url> squadopt
-cd squadopt
+There are four ways to run the app. Each section below has every command it needs, and [infra/README.md](infra/README.md) explains how each setup is built.
 
-# 2. Start the full stack with hot-reload (frontend, backend, Postgres)
-mise run dev
+| Way | What runs where | App at | Good for |
+|-----|-----------------|--------|----------|
+| [Locally with uv and bun](#run-locally-with-uv-and-bun) | API and frontend on your machine, Postgres in Docker | <http://localhost:3000> | Day-to-day development, debuggers |
+| [With Docker Compose](#run-with-docker-compose) | Everything in containers: a hot-reload dev stack, or the production stack | <http://localhost:3000> (dev), <http://localhost> (prod) | A full stack in one command, running a release on a server |
+| [On Kubernetes with k3d](#run-on-kubernetes-with-k3d) | The production images, installed with the Helm chart on a local cluster or your own | <http://localhost:8080> (k3d) | Trying the chart, deploying to Kubernetes |
+| [With Tilt](#run-with-tilt) | The dev images on the local k3d cluster, through the Helm chart, with hot reload | <http://localhost:8080> | Developing against Kubernetes |
 
-# 3. In a second terminal, once the stack is up — create the auth schema
-docker compose -f infra/docker-compose.dev.yml exec backend uv run alembic upgrade head
-```
-
-| Service  | URL |
-|----------|-----|
-| Frontend | <http://localhost:3000> |
-| Backend  | <http://localhost:8000> |
-| API docs | <http://localhost:8000/docs> |
-| Postgres | `localhost:5432` |
-
-Open the frontend, register an account (new accounts get the `manager` role), then create an organization: all other pages are scoped to the active organization.
-
-```bash
-# Stop
-mise run down
-```
-
-See [infra/README.md](infra/README.md) for production and advanced Docker usage.
+Whichever way you choose, open the app, register an account (new accounts get the `manager` role), then create an organization: all other pages are scoped to the active organization.
 
 ---
 
-## Quickstart without Docker
+## Run locally with uv and bun
 
 Postgres still runs in Docker; the API and frontend run on your machine.
 
@@ -139,7 +124,230 @@ mise run run-backend      # runs on http://localhost:8000
 mise run run-frontend     # runs on http://localhost:3000
 ```
 
-The Vite dev server proxies `/api` to `http://localhost:8000`, so the frontend needs no extra configuration.
+The Vite dev server proxies `/api` to `http://localhost:8000`, so the frontend needs no extra configuration. Stop Postgres with `mise run down-infra`.
+
+---
+
+## Run with Docker Compose
+
+### Development stack
+
+Hot reload for the frontend, backend and optimizer, with Postgres:
+
+```bash
+# Start (from the repo root)
+mise run dev              # docker compose -f infra/docker-compose.dev.yml up
+
+# In a second terminal, once the stack is up — create the database schema
+docker compose -f infra/docker-compose.dev.yml exec backend uv run alembic upgrade head
+
+mise run logs             # tail the logs
+mise run down             # stop and remove the containers
+```
+
+| Service  | URL |
+|----------|-----|
+| Frontend | <http://localhost:3000> |
+| Backend  | <http://localhost:8000> |
+| API docs | <http://localhost:8000/docs> |
+| Postgres | `localhost:5432` |
+
+### Production stack
+
+Create the secrets file (git-ignored) and replace every value in it:
+
+```bash
+cp infra/.env.prod.example infra/.env.prod
+```
+
+Then build and start the stack from your checkout:
+
+```bash
+mise run build            # build the images only
+mise run prod             # build and start: docker compose -f infra/docker-compose.yml up --build
+mise run down-prod        # stop and remove the containers
+```
+
+The frontend is served on <http://localhost:80> and the backend on <http://localhost:8000>. The backend migrates the database each time it starts.
+
+### Run a published release
+
+To run a [published release](infra/README.md#published-images) without building, pull its images. The host only needs `infra/docker-compose.yml` and `infra/.env.prod`, not the whole repository:
+
+```bash
+SQUADOPT_VERSION=1.0.0 docker compose -f infra/docker-compose.yml pull
+SQUADOPT_VERSION=1.0.0 docker compose -f infra/docker-compose.yml up -d
+```
+
+Set `SQUADOPT_VERSION` in your shell or in `infra/.env` (not in `.env.prod`). Pin an exact version so a later `pull` doesn't upgrade you unexpectedly, and read the release notes before raising it, since the backend migrates the database at startup.
+
+### Several backend replicas
+
+Every replica would migrate at startup and race on the schema (`docker compose up --scale backend=2`). Set `RUN_MIGRATIONS=false` on the backend service, and run the migration once, as its own step, before starting or upgrading the replicas:
+
+```bash
+docker compose -f infra/docker-compose.yml run --rm -e RUN_MIGRATIONS=false backend alembic upgrade head
+```
+
+### Back up and restore
+
+```bash
+mise run backup-db                                        # writes backups/team_manager-<timestamp>.dump
+mise run restore-db backups/team_manager-20260101-030000.dump
+```
+
+See [backend/README.md](backend/README.md#backups) for what these do.
+
+---
+
+## Run on Kubernetes with k3d
+
+### Create the local cluster
+
+The cluster needs only Docker and the tools `mise install` installs. Ports 8080 and 5005 must be free on the host.
+
+```bash
+mise run cluster-up       # create the cluster, or finish setting it up; safe to run again
+mise run cluster-down     # delete the cluster and its registry
+```
+
+`cluster-up` takes a minute or two the first time, and switches `kubectl` to the `k3d-squadopt` context. See [infra/README.md](infra/README.md#local-kubernetes) for what's in the cluster.
+
+### Install the chart on the local cluster
+
+Build the production images from your checkout and push them to the cluster's registry:
+
+```bash
+TAG=$(git rev-parse --short HEAD)
+docker build --target production -t localhost:5005/squadopt-backend:$TAG -f backend/Dockerfile .
+docker build --target production -t localhost:5005/squadopt-frontend:$TAG frontend
+docker push localhost:5005/squadopt-backend:$TAG
+docker push localhost:5005/squadopt-frontend:$TAG
+```
+
+Create the JWT secret, then install the chart with Postgres from CloudNativePG, attached to the cluster's Gateway:
+
+```bash
+kubectl create namespace squadopt
+kubectl -n squadopt create secret generic squadopt-jwt \
+  --from-literal=JWT_SECRET="$(openssl rand -hex 32)"
+
+helm install squadopt infra/helm/squadopt -n squadopt --wait \
+  --set postgresql.enabled=true \
+  --set 'httpRoute.parentRefs[0].name=shared' \
+  --set 'httpRoute.parentRefs[0].namespace=gateway-system' \
+  --set backend.image.repository=k3d-squadopt-registry:5000/squadopt-backend \
+  --set backend.image.tag=$TAG \
+  --set frontend.image.repository=k3d-squadopt-registry:5000/squadopt-frontend \
+  --set frontend.image.tag=$TAG
+```
+
+The app is at <http://localhost:8080>. To deploy a code change, build and push under a new `TAG`, then run the same command with `helm upgrade` instead of `helm install`. To remove it, database included:
+
+```bash
+helm uninstall squadopt -n squadopt
+kubectl -n squadopt delete clusters.postgresql.cnpg.io squadopt-postgresql
+kubectl -n squadopt delete secret squadopt-jwt
+```
+
+Uninstall it before you run [Tilt](#run-with-tilt), which uses the same names.
+
+### Install on your own cluster
+
+Check [what the cluster needs](infra/README.md#what-the-cluster-needs) first. Then create the secrets:
+
+```bash
+kubectl create namespace squadopt
+
+# Signs access and refresh tokens
+kubectl -n squadopt create secret generic squadopt-jwt \
+  --from-literal=JWT_SECRET="$(openssl rand -hex 32)"
+
+# Only with your own Postgres. URL-encode special characters in the password.
+kubectl -n squadopt create secret generic squadopt-database \
+  --from-literal=DATABASE_URL='postgresql+psycopg://user:password@host:5432/squadopt'
+```
+
+To use other names, set `jwt.existingSecret` and `database.existingSecret`. Write your settings to a `my-values.yaml`:
+
+```yaml
+httpRoute:
+  parentRefs:
+    - name: my-gateway
+      namespace: gateway-system
+  hostnames: [squadopt.example.com]
+
+# Omit to use the database in the squadopt-database secret
+postgresql:
+  enabled: true
+```
+
+Or, to go through an Ingress controller instead of a Gateway:
+
+```yaml
+httpRoute:
+  enabled: false
+ingress:
+  enabled: true
+  className: nginx
+  host: squadopt.example.com
+  annotations:
+    # Long solves need more than ingress-nginx's 60 s default
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+```
+
+Then install a release. Each one publishes the chart with the same version as the images:
+
+```bash
+helm install squadopt oci://ghcr.io/maxencequeyrel/charts/squadopt --version X.Y.Z \
+  -n squadopt -f my-values.yaml --wait
+```
+
+Or install from a checkout. The chart's own version there is `0.0.0-dev`, which has no images, so choose a published tag:
+
+```bash
+helm install squadopt infra/helm/squadopt -n squadopt -f my-values.yaml --wait \
+  --set backend.image.tag=X.Y.Z --set frontend.image.tag=X.Y.Z
+```
+
+The backend pods stay in `Init` until the database is up and migrated. If they don't get past it, read the migration's logs:
+
+```bash
+kubectl -n squadopt logs -l app.kubernetes.io/component=migration --all-containers
+```
+
+To upgrade, back up the database first if you may need to return to the old schema: [`helm rollback`](infra/README.md#migrations-and-upgrades) doesn't undo migrations.
+
+```bash
+helm upgrade squadopt oci://ghcr.io/maxencequeyrel/charts/squadopt --version X.Y.Z \
+  -n squadopt -f my-values.yaml --wait
+```
+
+`helm uninstall squadopt -n squadopt` keeps the CloudNativePG database, and installing again under the same name picks it up. To delete the database **and its data**:
+
+```bash
+kubectl -n squadopt delete clusters.postgresql.cnpg.io squadopt-postgresql
+```
+
+---
+
+## Run with Tilt
+
+Runs the dev images on the local k3d cluster, deployed through the Helm chart, with hot reload. It needs the [local cluster](#create-the-local-cluster), without a release [installed by hand](#install-the-chart-on-the-local-cluster):
+
+```bash
+mise run cluster-up       # once: create the cluster
+mise run tilt             # or plain `tilt up`
+```
+
+Tilt builds the images, deploys them with a CloudNativePG database, migrates it and serves the app at <http://localhost:8080>. Edits under `backend/src`, `optimizer/src` and `frontend/src` reach the running containers without an image rebuild.
+
+- Press space to open the Tilt UI, or go to <http://localhost:10350>.
+- After writing a migration, click the `migrate` button in the UI, or run `tilt trigger migrate`.
+- Ctrl-C stops Tilt but leaves the app running.
+- `tilt down` deletes the app and its database.
+
+See [infra/README.md](infra/README.md#tilt-dev-loop) for what each kind of edit does.
 
 ---
 
@@ -156,8 +364,11 @@ mise run down-prod           Stop production containers
 mise run logs                Tail dev container logs
 mise run infra               Start only Postgres (for local backend/frontend dev)
 mise run down-infra          Stop the Postgres container
-mise run cluster-up          Create the local k3d cluster (see infra/README.md#local-kubernetes)
+mise run backup-db           Dump the production database to backups/
+mise run restore-db <file>   Replace the production database with a dump
+mise run cluster-up          Create the local k3d cluster
 mise run cluster-down        Delete the local k3d cluster and its registry
+mise run tilt                Run the app on the local cluster with hot reload (Tilt)
 
 mise run sync                Sync the whole Python workspace from the lockfile (all groups)
 mise run install-backend     Install backend + optimizer dependencies (uv sync)
@@ -241,7 +452,7 @@ Pushing a `vX.Y.Z` tag runs [.github/workflows/release.yml](.github/workflows/re
    git push origin v1.0.0
    ```
 
-After the first release, make both packages public (GitHub profile → Packages → package settings → Change visibility), since GHCR creates them private. Running a published release is described in [infra/README.md](infra/README.md#prebuilt-images).
+After the first release, make both packages public (GitHub profile → Packages → package settings → Change visibility), since GHCR creates them private. See [Run a published release](#run-a-published-release) and [Install on your own cluster](#install-on-your-own-cluster).
 
 ---
 
