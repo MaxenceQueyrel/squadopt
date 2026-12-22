@@ -57,9 +57,33 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
+  # After the images, so the chart never names tags that aren't pushed yet.
+  chart:
+    name: Publish Helm chart
+    needs: images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: helm
+      - env:
+          TAG: ${{ github.ref_name }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${TAG#v}"
+          helm package infra/helm/squadopt --version "$version" --app-version "$version" \
+            --destination "$RUNNER_TEMP"
+          echo "$REGISTRY_PASSWORD" | helm registry login ghcr.io --username "$REGISTRY_USER" --password-stdin
+          helm push "$RUNNER_TEMP/squadopt-$version.tgz" oci://ghcr.io/maxencequeyrel/charts
+
   release:
     name: Create GitHub Release
-    needs: images
+    needs: [images, chart]
     runs-on: ubuntu-latest
     permissions:
       contents: write

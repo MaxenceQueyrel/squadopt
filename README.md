@@ -447,7 +447,7 @@ A job failing blocks the PR from merging once branch protection on `main`/`dev` 
 
 ## Releasing
 
-Pushing a `vX.Y.Z` tag runs [.github/workflows/release.yml](.github/workflows/release.yml). It builds the `production` targets of `backend/Dockerfile` and `frontend/Dockerfile` for `linux/amd64` and `linux/arm64`, pushes them to `ghcr.io/maxencequeyrel/squadopt-backend` and `ghcr.io/maxencequeyrel/squadopt-frontend` tagged `X.Y.Z`, `X.Y` and `latest`, then creates a GitHub Release with generated notes. A pre-release tag (`vX.Y.Z-rc.1`) is pushed under its full version only, without `X.Y` or `latest`, and its GitHub Release is marked as a pre-release.
+Pushing a `vX.Y.Z` tag runs [.github/workflows/release.yml](.github/workflows/release.yml). It builds the `production` targets of `backend/Dockerfile` and `frontend/Dockerfile` for `linux/amd64` and `linux/arm64`, pushes them to `ghcr.io/maxencequeyrel/squadopt-backend` and `ghcr.io/maxencequeyrel/squadopt-frontend` tagged `X.Y.Z`, `X.Y` and `latest`. It then pushes the Helm chart to `oci://ghcr.io/maxencequeyrel/charts/squadopt` with version and `appVersion` `X.Y.Z`, and creates a GitHub Release with generated notes. A pre-release tag (`vX.Y.Z-rc.1`) is pushed under its full version only, without `X.Y` or `latest`, and its GitHub Release is marked as a pre-release.
 
 1. On `main`, set the new version in all three manifests: `version` in `backend/pyproject.toml` and `optimizer/pyproject.toml`, and in `frontend/package.json`. The API reads its version (`/docs`, `/openapi.json`) from the installed `squadopt-api` package, so there's nothing else to edit.
 2. Run `uv lock` so `uv.lock` records the new workspace versions. The backend image installs with `uv sync --frozen`, which never updates the lockfile itself.
@@ -458,7 +458,7 @@ Pushing a `vX.Y.Z` tag runs [.github/workflows/release.yml](.github/workflows/re
    git push origin v1.0.0
    ```
 
-After the first release, make both packages public (GitHub profile → Packages → package settings → Change visibility), since GHCR creates them private. See [Run a published release](#run-a-published-release) and [Install on your own cluster](#install-on-your-own-cluster).
+Pushes to `dev` and `main` also publish images, tagged `sha-<short>` and with the branch name, once their checks pass (see [Published images](infra/README.md#published-images)). GHCR creates each package private, so after its first push make it public: both images and the chart (see [Making packages public](infra/README.md#making-packages-public)). See [Run a published release](#run-a-published-release) and [Install on your own cluster](#install-on-your-own-cluster).
 
 ---
 
