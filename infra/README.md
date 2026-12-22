@@ -36,12 +36,42 @@ The production nginx config, which serves the frontend and proxies `/api/` to th
 
 ### Published images
 
-Each release publishes both `production` images to GitHub Container Registry for `linux/amd64` and `linux/arm64`:
+Both `production` images are published to GitHub Container Registry for `linux/amd64` and `linux/arm64`:
 
 - `ghcr.io/maxencequeyrel/squadopt-backend`
 - `ghcr.io/maxencequeyrel/squadopt-frontend`
 
-They're tagged `X.Y.Z`, `X.Y` and `latest`. Pre-releases such as `1.1.0-rc.1` get only their full version. The production compose file and the Helm chart both name these images. See [Releasing](../README.md#releasing) for how a release is cut.
+The production compose file and the Helm chart both name these images. Pull requests never publish anything.
+
+| Tag | Published by | Moves? | Points to |
+|-----|--------------|--------|-----------|
+| `X.Y.Z` | A `vX.Y.Z` tag ([release.yml](../.github/workflows/release.yml)) | No | That release |
+| `X.Y` | A `vX.Y.Z` tag | Yes | The latest patch release of `X.Y` |
+| `latest` | A `vX.Y.Z` tag | Yes | The latest release |
+| `sha-<short>` | A push to `dev` or `main` whose checks pass ([ci.yml](../.github/workflows/ci.yml)) | No | That commit, by its 7-character short SHA |
+| `dev`, `main` | A push to that branch whose checks pass | Yes | The branch's latest commit that passed its checks |
+
+Pre-releases such as `1.1.0-rc.1` get only their full version, not `X.Y` or `latest`. A branch push is published only once every CI check on it has passed, the e2e suite included on `main`, so a push whose checks fail publishes nothing. See [Releasing](../README.md#releasing) for how a release is cut.
+
+Branch builds are for trying unreleased code, not for running in production: `dev` and `main` move with every push, and a `sha-<short>` tag is only as tested as CI. To run the latest `dev` build with the production stack:
+
+```bash
+SQUADOPT_VERSION=dev docker compose -f infra/docker-compose.yml pull
+SQUADOPT_VERSION=dev docker compose -f infra/docker-compose.yml up -d
+```
+
+Pull again to get a newer build, or pin a `sha-<short>` tag to stay on one commit. The backend migrates the database at startup, so a branch build may move its schema past what the last release understands.
+
+### Published chart
+
+Each release also publishes the [Helm chart](#helm-chart) to `oci://ghcr.io/maxencequeyrel/charts/squadopt`, with both its version and its `appVersion` set to the release's `X.Y.Z`, taken from the tag. The chart's images default to its `appVersion`, so chart `X.Y.Z` runs images `X.Y.Z`. [Chart.yaml](helm/squadopt/Chart.yaml) stays at `0.0.0-dev` in the repository. Branch pushes don't publish the chart.
+
+### Making packages public
+
+GHCR creates each package private on its first push, and anonymous pulls of a private package fail. Once, after the first push of each package, open it from the GitHub profile's **Packages** tab, then **Package settings → Change visibility → Public**. There are three:
+
+- `squadopt-backend` and `squadopt-frontend`, first pushed by a branch push or a release, whichever comes first;
+- `charts/squadopt`, first pushed by the first release.
 
 ---
 
@@ -179,7 +209,7 @@ Local development reads the `.env` file at the repo root (copy `.env.example`). 
 | `POSTGRES_PASSWORD` | `team_manager` | _(required, `infra/.env.prod`)_ | Password of the `team_manager` Postgres role |
 | `VITE_API_URL` | `http://localhost:8000` | _(baked into image at build time)_ | Backend URL used by the browser |
 | `RUN_MIGRATIONS` | _(unused)_ | `true` | Whether the production backend image migrates the database at startup (see [Migrations](#migrations)) |
-| `SQUADOPT_VERSION` | _(unused)_ | `latest` | Tag of the published images the production stack pulls. Read by Compose from the shell or `infra/.env`, not from `.env.prod` |
+| `SQUADOPT_VERSION` | _(unused)_ | `latest` | Tag of the [published images](#published-images) the production stack pulls, such as `1.0.0` or `dev`. Read by Compose from the shell or `infra/.env`, not from `.env.prod` |
 
 In the dev stack, Postgres itself (`POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB`) is configured directly in `docker-compose.dev.yml`, not via the repo-root `.env`.
 
