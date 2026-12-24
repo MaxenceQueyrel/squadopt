@@ -38,8 +38,8 @@ The production nginx config, which serves the frontend and proxies `/api/` to th
 
 Both `production` images are published to GitHub Container Registry for `linux/amd64` and `linux/arm64`:
 
-- `ghcr.io/maxencequeyrel/squadopt-backend`
-- `ghcr.io/maxencequeyrel/squadopt-frontend`
+- `ghcr.io/chiwchi/squadopt-backend`
+- `ghcr.io/chiwchi/squadopt-frontend`
 
 The production compose file and the Helm chart both name these images. Pull requests never publish anything.
 
@@ -64,7 +64,7 @@ Pull again to get a newer build, or pin a `sha-<short>` tag to stay on one commi
 
 ### Published chart
 
-Each release also publishes the [Helm chart](#helm-chart) to `oci://ghcr.io/maxencequeyrel/charts/squadopt`, with both its version and its `appVersion` set to the release's `X.Y.Z`, taken from the tag. The chart's images default to its `appVersion`, so chart `X.Y.Z` runs images `X.Y.Z`. [Chart.yaml](helm/squadopt/Chart.yaml) stays at `0.0.0-dev` in the repository. Branch pushes don't publish the chart.
+Each release also publishes the [Helm chart](#helm-chart) to `oci://ghcr.io/chiwchi/charts/squadopt`, with both its version and its `appVersion` set to the release's `X.Y.Z`, taken from the tag. The chart's images default to its `appVersion`, so chart `X.Y.Z` runs images `X.Y.Z`. [Chart.yaml](helm/squadopt/Chart.yaml) stays at `0.0.0-dev` in the repository. Branch pushes don't publish the chart.
 
 ### Making packages public
 

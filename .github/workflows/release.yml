@@ -36,7 +36,7 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           # GHCR rejects upper-case image names.
-          images: ghcr.io/maxencequeyrel/squadopt-${{ matrix.image }}
+          images: ghcr.io/chiwchi/squadopt-${{ matrix.image }}
           # latest is added automatically for X.Y.Z tags, but not pre-releases.
           tags: |
             type=semver,pattern={{version}}
@@ -79,7 +79,7 @@ jobs:
           helm package infra/helm/squadopt --version "$version" --app-version "$version" \
             --destination "$RUNNER_TEMP"
           echo "$REGISTRY_PASSWORD" | helm registry login ghcr.io --username "$REGISTRY_USER" --password-stdin
-          helm push "$RUNNER_TEMP/squadopt-$version.tgz" oci://ghcr.io/maxencequeyrel/charts
+          helm push "$RUNNER_TEMP/squadopt-$version.tgz" oci://ghcr.io/chiwchi/charts
 
   release:
     name: Create GitHub Release

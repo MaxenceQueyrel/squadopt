@@ -1,7 +1,7 @@
 backend:
   replicaCount: 1
   image:
-    repository: ghcr.io/maxencequeyrel/squadopt-backend
+    repository: ghcr.io/chiwchi/squadopt-backend
     # Defaults to the chart's appVersion.
     tag: ""
   # Replaces the image's entrypoint and command, as values-dev.yaml does.
@@ -23,7 +23,7 @@ backend:
 frontend:
   replicaCount: 1
   image:
-    repository: ghcr.io/maxencequeyrel/squadopt-frontend
+    repository: ghcr.io/chiwchi/squadopt-frontend
     # Defaults to the chart's appVersion.
     tag: ""
   # Where the image serves: nginx in the published image, Vite in the dev one

@@ -303,7 +303,7 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           # GHCR rejects upper-case image names.
-          images: ghcr.io/maxencequeyrel/squadopt-${{ matrix.image }}
+          images: ghcr.io/chiwchi/squadopt-${{ matrix.image }}
           flavor: latest=false
           tags: |
             type=sha

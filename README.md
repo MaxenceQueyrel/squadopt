@@ -299,7 +299,7 @@ ingress:
 Then install a release. Each one publishes the chart with the same version as the images:
 
 ```bash
-helm install squadopt oci://ghcr.io/maxencequeyrel/charts/squadopt --version X.Y.Z \
+helm install squadopt oci://ghcr.io/chiwchi/charts/squadopt --version X.Y.Z \
   -n squadopt -f my-values.yaml --wait
 ```
 
@@ -319,7 +319,7 @@ kubectl -n squadopt logs -l app.kubernetes.io/component=migration --all-containe
 To upgrade, back up the database first if you may need to return to the old schema: [`helm rollback`](infra/README.md#migrations-and-upgrades) doesn't undo migrations.
 
 ```bash
-helm upgrade squadopt oci://ghcr.io/maxencequeyrel/charts/squadopt --version X.Y.Z \
+helm upgrade squadopt oci://ghcr.io/chiwchi/charts/squadopt --version X.Y.Z \
   -n squadopt -f my-values.yaml --wait
 ```
 
@@ -447,7 +447,7 @@ A job failing blocks the PR from merging once branch protection on `main`/`dev` 
 
 ## Releasing
 
-Pushing a `vX.Y.Z` tag runs [.github/workflows/release.yml](.github/workflows/release.yml). It builds the `production` targets of `backend/Dockerfile` and `frontend/Dockerfile` for `linux/amd64` and `linux/arm64`, pushes them to `ghcr.io/maxencequeyrel/squadopt-backend` and `ghcr.io/maxencequeyrel/squadopt-frontend` tagged `X.Y.Z`, `X.Y` and `latest`. It then pushes the Helm chart to `oci://ghcr.io/maxencequeyrel/charts/squadopt` with version and `appVersion` `X.Y.Z`, and creates a GitHub Release with generated notes. A pre-release tag (`vX.Y.Z-rc.1`) is pushed under its full version only, without `X.Y` or `latest`, and its GitHub Release is marked as a pre-release.
+Pushing a `vX.Y.Z` tag runs [.github/workflows/release.yml](.github/workflows/release.yml). It builds the `production` targets of `backend/Dockerfile` and `frontend/Dockerfile` for `linux/amd64` and `linux/arm64`, pushes them to `ghcr.io/chiwchi/squadopt-backend` and `ghcr.io/chiwchi/squadopt-frontend` tagged `X.Y.Z`, `X.Y` and `latest`. It then pushes the Helm chart to `oci://ghcr.io/chiwchi/charts/squadopt` with version and `appVersion` `X.Y.Z`, and creates a GitHub Release with generated notes. A pre-release tag (`vX.Y.Z-rc.1`) is pushed under its full version only, without `X.Y` or `latest`, and its GitHub Release is marked as a pre-release.
 
 1. On `main`, set the new version in all three manifests: `version` in `backend/pyproject.toml` and `optimizer/pyproject.toml`, and in `frontend/package.json`. The API reads its version (`/docs`, `/openapi.json`) from the installed `squadopt-api` package, so there's nothing else to edit.
 2. Run `uv lock` so `uv.lock` records the new workspace versions. The backend image installs with `uv sync --frozen`, which never updates the lockfile itself.
@@ -685,7 +685,7 @@ Code published before the move to the AGPL stays available under the MIT License
 
 ### Commercial license
 
-Organizations that can't meet the AGPL's terms, for example to offer a modified SquadOpt as a closed-source hosted service or to ship it inside a proprietary product, can get a commercial license instead. To ask for one, [open an issue](https://github.com/MaxenceQueyrel/squadopt/issues/new) on this repository.
+Organizations that can't meet the AGPL's terms, for example to offer a modified SquadOpt as a closed-source hosted service or to ship it inside a proprietary product, can get a commercial license instead. To ask for one, [open an issue](https://github.com/chiwchi/squadopt/issues/new) on this repository.
 
 ### Contributing
 
